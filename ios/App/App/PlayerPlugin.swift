@@ -182,8 +182,8 @@ public class PlayerPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDelegate {
     /// The slow network (testThrottle): downloads holding bytes back, and the clock letting them through.
     private var holding: [TrackFetch] = []
     private var releaser: DispatchSourceTimer?
-    /// Those waiting to start a track as soon as enough of it is in (main thread).
-    private var starters: [String: [() -> Void]] = [:]
+    /// The newest open waiting for enough audio to play (main thread).
+    private var starter: (sequence: Int, fetch: TrackFetch, start: () -> Void, cancel: () -> Void)?
     /// Bumped by every open: a track that comes in after a newer one was asked for is not played
     /// (quick skips: the old one, arriving last, began over the new).
     private var opens = 0
@@ -501,7 +501,10 @@ public class PlayerPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDelegate {
     private func arrived(_ fetch: TrackFetch) {
         let st = fetch.state
         let enough = st.done || st.failed != nil || (st.sampleRate > 0 && Double(st.frames) >= PlayerPlugin.START * st.sampleRate)
-        if enough, let waiting = starters.removeValue(forKey: fetch.id) { waiting.forEach { $0() } }
+        if enough, let waiting = starter, waiting.fetch === fetch {
+            starter = nil
+            waiting.start()
+        }
         guard stream === fetch else { return }
         // It broke for good while playing: the page asks for it again (a fresh address) and seeks
         // back to where it was, instead of waiting for ever.
@@ -532,8 +535,6 @@ public class PlayerPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDelegate {
             call.reject("id is required")
             return
         }
-        // Another track chosen while a call goes on: what was left is not brought back.
-        DispatchQueue.main.async { self.resumeAfterCall = false }
         let ext = call.getString("ext") ?? "mp3"
         let keep = call.getArray("keep", String.self) ?? [id]
         let fade = call.getDouble("fade") ?? 0
@@ -546,6 +547,14 @@ public class PlayerPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDelegate {
         opens += 1
         let mine = opens
         lock.unlock()
+        DispatchQueue.main.async {
+            // Another track chosen during a call must not resume the old one.
+            self.resumeAfterCall = false
+            if let waiting = self.starter, waiting.sequence < mine {
+                self.starter = nil
+                waiting.cancel()
+            }
+        }
         /// Plays `file`; `fetch` while it is still arriving (main thread).
         let play: (AVAudioFile, TrackFetch?) -> Void = { file, fetch in
             self.lock.lock()
@@ -601,8 +610,11 @@ public class PlayerPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDelegate {
                 play(file, fetch)
             }
             DispatchQueue.main.async {
-                // Only the newest open waits to start (an older one, of any track, is dropped).
-                self.starters = [id: [go]]
+                self.lock.lock()
+                let newest = self.opens == mine
+                self.lock.unlock()
+                guard newest else { return call.reject("superseded") }
+                self.starter = (mine, fetch, go, { call.reject("superseded") })
                 self.arrived(fetch)
             }
         } else if let url = call.getString("url") {

@@ -636,7 +636,12 @@ async function crossfade() {
     // A loud one turned down 4 dB, then a quiet one lifted 1 dB: the old one fades at its own level.
     await wave().playTracks([{ ...chart[0], r128: { i: -4, tp: -1 } }, { ...chart[1], r128: { i: -9, tp: -3 } }], 0, 'smoke crossfade');
     const audio = wave().audio;
-    await until(() => !audio.paused && audio.currentTime > 1 && Number.isFinite(audio.duration), 60000);
+    const first = await until(() => {
+      const { index, queue } = wave().usePlayer.getState();
+      return index === 0 && queue[index]?.id === chart[0].id &&
+        !audio.paused && audio.currentTime > 1 && Number.isFinite(audio.duration);
+    }, 60000);
+    if (!first) return report('crossfade', false, 'the first track did not start in its new queue');
     // The file whole first: while it comes, its length is a guess (~110 s of 166 once, 6.11.2026), and
     // "6 s before the end" landed in its middle — no crossing in the step's time.
     await until(async () => !((await OniPlayer.state()) as unknown as { streaming?: boolean }).streaming, 60000);
