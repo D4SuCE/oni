@@ -449,7 +449,16 @@ function quietTail(t: number) {
 }
 /** The crossfade's next track is still loading (a slow address or file): the old track plays on
  * meanwhile, and its clock and its end are not the next one's — its end would skip the next. */
-let crossLoading = false;
+let crossLoading: Promise<void> | null = null;
+
+function crossIntoNext(fade: number) {
+  crossStarted = true;
+  const load = next(false, fade);
+  crossLoading = load;
+  void load.finally(() => {
+    if (crossLoading === load) crossLoading = null;
+  });
+}
 /** The crossing planned like a DJ's (automix.ts) for the next track (`into`), taken up by loadAt. */
 let mixNow: (Plan & { into: string }) | null = null;
 /** A crossing by the beat starts on its moment, not on the next clock tick (4 a second). */
@@ -503,12 +512,10 @@ function startMix(p: Plan) {
   mixTimer = null;
   const into = get().queue[get().index + 1];
   if (crossStarted || audio.paused || !into || Math.abs(audio.currentTime - p.at) > 0.5) return;
-  crossStarted = true;
-  crossLoading = true;
   mixNow = { ...p, into: String(into.id) };
   lastMix = { ...p, out: String(current()?.id), into: String(into.id), t: Date.now() };
   console.info('automix', p.why, JSON.stringify({ at: p.at, fade: p.fade, sync: p.sync }));
-  void next(false, p.fade / get().rate).finally(() => (crossLoading = false));
+  crossIntoNext(p.fade / get().rate);
 }
 
 /** A crossfade set off for the list's radio (goOn) that did not come: the last track plays out and
@@ -529,6 +536,7 @@ async function loadAt(index: number, autoplay = true, fade = 0) {
   // Their marks (and the skip above) for what plays now and next.
   void lookAi(get().queue.slice(index, index + 6));
   const seq = ++loadSeq;
+  if (!fade) crossLoading = null;
   // Crossing over: what the old track sounds like now (its fade-out already under way, its level).
   const fadedOut = fade > 0 && tail.fading(audio.currentTime);
   const oldLevel = fade > 0 ? levelling() : 1;
@@ -1395,7 +1403,8 @@ audio.addEventListener('loadedmetadata', () => {
   if (Number.isFinite(audio.duration)) set({ duration: audio.duration });
 });
 audio.addEventListener('timeupdate', () => {
-  if (crossLoading || elsewhere) return;
+  // The iPhone's previous file can keep playing while the new track is still opening.
+  if (crossLoading || elsewhere || (isIos && opening !== 0 && opening === loadSeq)) return;
   const t = audio.currentTime;
   const delta = t - lastTime;
   if (!audio.paused && delta > 0 && delta < 2) {
@@ -1429,9 +1438,7 @@ audio.addEventListener('timeupdate', () => {
     if (mix.sync && !mixTimer && t < mix.at && mix.at - t <= 1.5) mixTimer = setTimeout(() => startMix(mixPlan(end) ?? mix), ((mix.at - audio.currentTime) * 1000) / get().rate);
     else if (t >= mix.at || (heard && !mix.sync)) startMix({ ...mix, at: t });
   } else if (can && (end - t <= span || heard)) {
-    crossStarted = true;
-    crossLoading = true;
-    void next(false, fade).finally(() => (crossLoading = false));
+    crossIntoNext(fade);
   }
   if (!isIos && 'setPositionState' in navigator.mediaSession && Number.isFinite(audio.duration)) {
     try {
@@ -1442,8 +1449,8 @@ audio.addEventListener('timeupdate', () => {
   }
 });
 audio.addEventListener('ended', () => {
-  // The old track of a crossfade ended before the next one loaded: that one plays when it has.
-  if (crossLoading) return;
+  // While the new track opens, the old track's end cannot advance the new queue.
+  if (crossLoading || (isIos && opening !== 0 && opening === loadSeq)) return;
   // Its end was counted when the crossfade set off: only the stop is left.
   if (endsHere) {
     endsHere = false;
