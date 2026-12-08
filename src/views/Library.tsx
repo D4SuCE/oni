@@ -7,6 +7,7 @@ import { DownloadButton } from '../components/DownloadButton.tsx';
 import { DownloadsView } from './Downloads.tsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { moved } from '../ui/dragSort.ts';
+import { useCatalogLikeVersion } from '../ui/catalogLikes.ts';
 import { api } from '../api/client.ts';
 import type { Track } from '../api/types.ts';
 import { AlbumCard, ArtistCard, ErrorBox, ListPlayButton, PlaylistCard, Section, Spinner } from '../components/Common.tsx';
@@ -254,7 +255,8 @@ function Playlists() {
 }
 
 function Albums() {
-  const { data, loading, error, reload } = useAsync(() => api.likedAlbums(), []);
+  const version = useCatalogLikeVersion('album');
+  const { data, loading, error, reload } = useAsync(() => api.likedAlbums(), [version]);
   const t = useT();
   if (loading) return <Spinner />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
@@ -269,7 +271,8 @@ function Albums() {
 }
 
 function Artists() {
-  const { data, loading, error, reload } = useAsync(() => api.likedArtists(), []);
+  const version = useCatalogLikeVersion('artist');
+  const { data, loading, error, reload } = useAsync(() => api.likedArtists(), [version]);
   const t = useT();
   if (loading) return <Spinner />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;

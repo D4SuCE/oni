@@ -396,6 +396,10 @@ const ru = {
     noArtists: 'Нет любимых исполнителей',
     yourPlaylists: 'Ваши плейлисты',
     likedPlaylists: 'Понравившиеся плейлисты',
+    saveAlbum: 'Добавить альбом в коллекцию',
+    removeAlbum: 'Убрать альбом из коллекции',
+    saveArtist: 'Добавить исполнителя в коллекцию',
+    removeArtist: 'Убрать исполнителя из коллекции',
     noLikedPlaylists: 'Лайкните чужой плейлист — он появится здесь',
   },
   login: {
@@ -1212,6 +1216,10 @@ const en: Dict = {
     noArtists: 'No favorite artists',
     yourPlaylists: 'Your playlists',
     likedPlaylists: 'Liked playlists',
+    saveAlbum: 'Save album to your library',
+    removeAlbum: 'Remove album from your library',
+    saveArtist: 'Save artist to your library',
+    removeArtist: 'Remove artist from your library',
     noLikedPlaylists: "Like someone else's playlist and it will show up here",
   },
   login: {

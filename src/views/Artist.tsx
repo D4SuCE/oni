@@ -1,4 +1,5 @@
 import { Play, Radio, Share, Shuffle } from 'lucide-react';
+import { CatalogLikeButton } from '../components/CatalogLikeButton.tsx';
 import { useEffect, useState } from 'react';
 import { aiArtist, lookAiArtists, useAi } from '../recs/ai.ts';
 import { api } from '../api/client.ts';
@@ -61,6 +62,7 @@ export function ArtistView({ id }: { id: number | string }) {
             <button className="btn glass-btn" onClick={() => playAll(true)}>
               <Shuffle size={16} /> {t.common.shuffle}
             </button>
+            <CatalogLikeButton kind="artist" id={artist.id} />
             <button className="btn glass-btn" onClick={() => playRadio(`artist:${artist.id}`, artist.name)} data-testid="radio">
               <Radio size={16} /> {t.common.radio}
             </button>
