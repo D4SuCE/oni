@@ -267,7 +267,9 @@ export class NativeAudio extends EventTarget {
   }
 
   async play() {
+    const seq = this.seq;
     await this.opening;
+    if (seq !== this.seq) return;
     this.commandAt = performance.now();
     this.stopped = false;
     this.over = false;
