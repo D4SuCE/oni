@@ -95,7 +95,7 @@ await step('the downloads page lists it (a Library tab, not a menu item)', async
   await shot(page, '21-downloads');
 });
 
-/** Ids of Liked's 2nd and 4th tracks and of a playlist's 2nd, downloaded; both pages seen online. */
+/** Two of Liked's tracks with covers and a playlist's second track, downloaded; both pages seen online. */
 let likedIds = [];
 let likedTotal = 0;
 let playlist = null;
@@ -103,8 +103,11 @@ let playlist = null;
 await step('downloaded tracks of Liked and of a playlist: both lists are kept when seen', async () => {
   likedIds = await page.evaluate(async () => {
     const keys = window.__wave.useApp.getState().likedKeys;
-    const tracks = await window.__wave.api.tracks(keys.slice(0, 6));
-    const picked = [tracks[1], tracks[3]];
+    const tracks = await window.__wave.api.tracks(keys.slice(0, 30));
+    // The test checks that covers work offline. Some liked tracks have no cover in Yandex's catalog.
+    const withCovers = tracks.filter((t) => t.available !== false && (t.coverUri || t.albums?.[0]?.coverUri || t.ogImage));
+    const picked = [withCovers[1], withCovers[3]];
+    if (picked.some((t) => !t)) throw new Error('need four recent liked tracks with catalog covers');
     for (const t of picked) await window.__wave.offline.download(t);
     return picked.map((t) => String(t.id));
   });
