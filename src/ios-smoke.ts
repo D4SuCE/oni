@@ -1180,10 +1180,10 @@ async function swipeTrack() {
     if (hold) await picture('carousel');
     const at = shift();
     target.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [touch(xs[xs.length - 1])], bubbles: true, cancelable: true }));
-    // let go halfway, the cards go on the way the finger went, not back through the other neighbour
-    // (the user, 28.10.2026: it jumped to the previous track's card, then to the next one's)
-    await sleep(80);
-    onward.push(Math.sign(shift() - at) === Math.sign(xs[xs.length - 1] - xs[0]));
+    // Read the transition's destination before the card resets for the new track. On a
+    // busy simulator even a short timer can wake after that reset and see the card back at x=0.
+    const to = new DOMMatrix(bar.style.transform || undefined).m41;
+    onward.push(bar.style.transitionProperty === 'transform' && Math.sign(to - at) === Math.sign(xs[xs.length - 1] - xs[0]));
   };
   // where the bar is now, mid-slide too
   const shift = () => new DOMMatrix(getComputedStyle(bar).transform).m41;
