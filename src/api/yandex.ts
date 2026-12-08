@@ -26,6 +26,7 @@ const DESKTOP_CLIENT = 'YandexMusicDesktopAppWindows/5.13.2';
 
 /** Sound quality as in the official app: superb (lossless when available), balanced, efficient. */
 export type StreamQuality = 'lossless' | 'nq' | 'lq';
+export type CatalogLikeKind = 'album' | 'artist';
 const STREAM_CODECS: Record<StreamQuality, string> = {
   lossless: 'flac,aac,he-aac,mp3',
   nq: 'aac,mp3,he-aac',
@@ -375,6 +376,23 @@ export class YandexMusic {
   async likedArtists(): Promise<Artist[]> {
     const r = await this.call<any[]>(`/users/${await this.uid()}/likes/artists`, { query: { 'with-timestamps': false } });
     return r.map((x) => x.artist || x).filter((a) => a?.name);
+  }
+
+  async catalogLiked(kind: CatalogLikeKind, id: number | string): Promise<boolean> {
+    // The album list without rich metadata is enough to check its heart on the page.
+    const items = kind === 'album'
+      ? await this.call<{ id: number | string }[]>(`/users/${await this.uid()}/likes/albums`)
+      : await this.likedArtists();
+    return items.some((item) => String(item.id) === String(id));
+  }
+
+  async setCatalogLiked(kind: CatalogLikeKind, id: number | string, liked: boolean) {
+    const path = `/users/${await this.uid()}/likes/${kind}s`;
+    const result = await this.call<unknown>(liked ? `${path}/add` : `${path}/${id}/remove`, {
+      method: 'POST',
+      query: liked ? { [`${kind}-id`]: id } : undefined,
+    });
+    if (result !== 'ok') throw new Error('Yandex did not confirm the library change');
   }
 
   async playlists(): Promise<Playlist[]> {

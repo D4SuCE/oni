@@ -1,4 +1,6 @@
-import { Radio, Share, Shuffle } from 'lucide-react';
+import { MoreHorizontal, Radio, Share, Shuffle } from 'lucide-react';
+import { CatalogLikeButton } from '../components/CatalogLikeButton.tsx';
+import { openMenu } from '../components/Menu.tsx';
 import { DownloadButton } from '../components/DownloadButton.tsx';
 import { api } from '../api/client.ts';
 import { coverUrl } from '../api/yandex.ts';
@@ -7,6 +9,7 @@ import { TrackList } from '../components/TrackList.tsx';
 import { useT } from '../i18n.ts';
 import { playRadio, playShuffled, playTracks } from '../player/player.ts';
 import { share } from '../ui/share.ts';
+import { isIos } from '../ui/platform.ts';
 import { fmtTotal, useAsync } from '../ui/util.ts';
 import { useMemo } from 'react';
 import { useApp } from '../store.ts';
@@ -26,6 +29,8 @@ export function AlbumView({ id }: { id: number | string }) {
   if (error || !album) return <ErrorBox error={error} onRetry={reload} />;
   const from = { album: album.id };
   const total = tracks.reduce((s, t) => s + (t.durationMs || 0), 0);
+  const radio = () => playRadio(`album:${album.id}`, album.title);
+  const shareAlbum = () => share({ kind: 'album', id: String(album.id) }, album.title);
   const kind = album.type === 'single' ? t.common.single : album.type === 'compilation' ? t.common.compilation : t.common.album;
   return (
     <div className="page">
@@ -47,13 +52,25 @@ export function AlbumView({ id }: { id: number | string }) {
             <button className="btn glass-btn" onClick={() => playShuffled(tracks, album.title, from)}>
               <Shuffle size={16} /> {t.common.shuffle}
             </button>
-            <button className="btn glass-btn" onClick={() => playRadio(`album:${album.id}`, album.title)} data-testid="radio">
-              <Radio size={16} /> {t.common.radio}
-            </button>
+            <CatalogLikeButton kind="album" id={album.id} />
+            {!isIos && (
+              <button className="btn glass-btn" onClick={radio} data-testid="radio">
+                <Radio size={16} /> {t.common.radio}
+              </button>
+            )}
             <DownloadButton listKey={`album:${album.id}`} tracks={tracks} title={album.title} />
-            <button className="btn glass-btn" onClick={() => share({ kind: 'album', id: String(album.id) }, album.title)} title={t.menu.share} data-testid="share">
-              <Share size={16} /> {t.menu.share}
-            </button>
+            {isIos ? (
+              <button className="btn glass-btn" title={t.common.more} onClick={(e) => openMenu(e, [
+                { label: t.common.radio, icon: <Radio size={15} />, onClick: radio },
+                { label: t.menu.share, icon: <Share size={15} />, onClick: shareAlbum },
+              ])}>
+                <MoreHorizontal size={18} />
+              </button>
+            ) : (
+              <button className="btn glass-btn" onClick={shareAlbum} title={t.menu.share} data-testid="share">
+                <Share size={16} /> {t.menu.share}
+              </button>
+            )}
           </>
         }
       />

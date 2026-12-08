@@ -333,6 +333,62 @@ await step('library: own and liked playlists', async () => {
   await shot('10-playlists');
 });
 
+for (const [kind, tab, tabTitle] of [['album', 'albums', 'Альбомы'], ['artist', 'artists', 'Исполнители']]) {
+  await step(`collection likes: save and remove an ${kind} (reverted)`, async () => {
+    const target = await page.evaluate(async (kind) => {
+      const { api } = window.__wave;
+      const liked = await (kind === 'album' ? api.likedAlbums() : api.likedArtists());
+      const search = await api.search('Radiohead');
+      const candidates = kind === 'album' ? search.albums?.results : search.artists?.results;
+      const found = candidates?.find((item) => item.available !== false && !liked.some((i) => String(i.id) === String(item.id) || (i.title || i.name) === (item.title || item.name)));
+      return found && { id: String(found.id), title: found.title || found.name };
+    }, kind);
+    if (!target) throw new Error(`no unliked ${kind} to try`);
+    const open = () => page.evaluate((route) => window.__wave.navigate(route), { name: kind, id: target.id });
+    const libraryTab = async () => {
+      await page.click('[data-testid="nav-library"]');
+      await page.locator('.tabs').getByRole('button', { name: tabTitle, exact: true }).click();
+    };
+    const btn = page.getByTestId(`${kind}-like`);
+    const card = page.locator('.view-enter').getByText(target.title, { exact: true }).and(page.locator('.card-title')).first();
+    const onServer = (liked) => page.waitForFunction(async ({ kind, id, liked }) => {
+      const { api } = window.__wave;
+      const items = await (kind === 'album' ? api.likedAlbums() : api.likedArtists());
+      return items.some((item) => String(item.id) === id) === liked;
+    }, { kind, id: target.id, liked }, { timeout: 15000, polling: 500 });
+
+    await open();
+    await page.waitForSelector(`[data-testid="${kind}-like"][aria-pressed="false"]:enabled`, { timeout: 15000 });
+    let restored = false;
+    try {
+      await btn.click();
+      await page.waitForSelector(`[data-testid="${kind}-like"][aria-pressed="true"]`);
+      await onServer(true);
+      await libraryTab();
+      await card.waitFor();
+      await card.click();
+      await page.waitForFunction(({ kind, id }) => {
+        const route = window.__wave.useApp.getState().route;
+        return route.name === kind && String(route.id) === id;
+      }, { kind, id: target.id });
+      await page.waitForSelector(`[data-testid="${kind}-like"][aria-pressed="true"]:enabled`);
+      await btn.click();
+      await page.waitForSelector(`[data-testid="${kind}-like"][aria-pressed="false"]`);
+      await onServer(false);
+      restored = true;
+      await libraryTab();
+      await page.waitForFunction((tab) => window.__wave.useApp.getState().route.tab === tab, tab);
+      await page.locator('.view-enter .grid, .view-enter .empty-hint').first().waitFor();
+      if (await card.count()) throw new Error(`removed ${kind} is still in the collection`);
+    } finally {
+      if (!restored) {
+        await page.evaluate(({ kind, id }) => window.__wave.api.setCatalogLiked(kind, id, false), { kind, id: target.id });
+        await onServer(false);
+      }
+    }
+  });
+}
+
 await step('like then unlike a playlist (reverted)', async () => {
   // Someone else's playlist from search that is not liked yet.
   const target = await page.evaluate(async () => {

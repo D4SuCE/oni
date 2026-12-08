@@ -234,7 +234,11 @@ async function holdHintRound() {
   const text = document.querySelector('.hold-hint')?.textContent ?? '';
   button.dispatchEvent(new PointerEvent('pointerup', at));
   await until(() => !document.querySelector('.hold-hint'), 3000);
-  report('hold-hint-round', text === 'Вперемешку' && Math.round(box.width) === 42, `"${text}", the button ${Math.round(box.width)} px wide`);
+  const actions = button.closest('.page-actions');
+  const heart = actions?.querySelector('[data-testid="album-like"]');
+  const fits = Boolean(actions && [...actions.children].every((action) => action.getBoundingClientRect().right <= window.innerWidth));
+  report('hold-hint-round', text === 'Вперемешку' && Math.round(box.width) === 42 && Boolean(heart) && fits,
+    `"${text}", the button ${Math.round(box.width)} px wide, heart ${heart ? 'present' : 'missing'}, actions ${fits ? 'fit' : 'overflow'}`);
 }
 
 async function holdHint() {
