@@ -1,5 +1,5 @@
 {
-  "version": "5.130.1",
+  "version": "5.131.0",
   "endpoints": [
     "DELETE pin/album",
     "DELETE pin/artist",
@@ -20,7 +20,6 @@
     "GET children-landing/editorial/playlist/",
     "GET clips",
     "GET clips/",
-    "GET clips/will/like",
     "GET collection/v1/waves",
     "GET concerts/",
     "GET concerts/details/",
@@ -186,7 +185,6 @@
     "users/",
     "users_albums",
     "users_tracks",
-    "users_xxxs",
     "ynison",
     "ynison-backoff-millis",
     "ynison-error-code",
