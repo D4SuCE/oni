@@ -13,6 +13,8 @@
 
 ## [Не выпущено]
 
+## [3.8.0] — 2026-12-12
+
 ### Добавлено
 - В историях «Итогов» по вашему прослушиванию появились карточки с числом разных треков и исполнителей, любимым альбомом, самым музыкальным днём, серией дней подряд и треком на повторе за день.
 
@@ -1101,7 +1103,8 @@
 - Фон-картина «Blood Moon Over Misty Pagodas», прозрачность окна (Acrylic).
 - Живые видеообложки Яндекса и пульсация обложек в такт музыке.
 
-[Не выпущено]: https://github.com/D4SuCE/oni/compare/v1.10.0...HEAD
+[Не выпущено]: https://github.com/D4SuCE/oni/compare/v3.8.0...HEAD
+[3.8.0]: https://github.com/D4SuCE/oni-releases/releases/tag/v3.8.0
 [1.10.0]: https://github.com/D4SuCE/oni-releases/releases/tag/v1.10.0
 [1.9.0]: https://github.com/D4SuCE/oni-releases/releases/tag/v1.9.0
 [1.8.0]: https://github.com/D4SuCE/oni-releases/releases/tag/v1.8.0
