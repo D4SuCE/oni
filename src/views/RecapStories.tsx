@@ -1,6 +1,6 @@
 // "Recap" as stories (the user's pick after 1.9.0): full-screen cards one after another, as music
 // services show the year at its end: the minutes, the top artist and track, the top fives, the
-// genres, and a summary to keep or share as a picture (drawn here, 1080×1920, in Oni's colors).
+// genres, listening highlights, and a summary to keep or share as a picture (1080×1920).
 // A tap on the right goes on, on the left back; a held finger pauses; each card goes on by itself.
 
 import { ChevronLeft, ChevronRight, Copy, Download, Share2, X } from 'lucide-react';
@@ -8,10 +8,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSwipeDown } from '../ui/swipe.ts';
 import { transport } from '../api/client.ts';
 import type { Track } from '../api/types.ts';
-import { trackCover } from '../api/yandex.ts';
+import { coverUrl, trackCover } from '../api/yandex.ts';
 import { Cover } from '../components/Common.tsx';
 import { useLang, useT } from '../i18n.ts';
-import type { Recap } from '../player/playLog.ts';
+import type { Recap, RecapHighlights } from '../player/playLog.ts';
 import { toast } from '../store.ts';
 import { isIos } from '../ui/platform.ts';
 import { cx } from '../ui/util.ts';
@@ -21,7 +21,7 @@ const CARD_MS = 6500;
 
 const percent = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
 
-export function RecapStories({ recap, period, genreTitles, onClose }: { recap: Recap; period: string; genreTitles: Record<string, string>; onClose: () => void }) {
+export function RecapStories({ recap, highlights, period, genreTitles, onClose }: { recap: Recap; highlights: RecapHighlights; period: string; genreTitles: Record<string, string>; onClose: () => void }) {
   const t = useT();
   const lang = useLang((s) => s.lang);
   const s$ = t.recap.stories;
@@ -31,6 +31,8 @@ export function RecapStories({ recap, period, genreTitles, onClose }: { recap: R
   const genre = (id: string) => genreTitles[id] ?? id;
   const minutes = Math.round(recap.minutes);
 
+  const days = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'long' });
+  const { album, peakDay, streak, repeat } = highlights;
   const cards: { id: string; body: ReactNode }[] = [
     {
       id: 'intro',
@@ -114,11 +116,78 @@ export function RecapStories({ recap, period, genreTitles, onClose }: { recap: R
           },
         ]
       : []),
-    {
-      id: 'summary',
-      body: <Summary recap={recap} period={period} genre={genres[0] ? genre(genres[0].genre) : ''} />,
-    },
   ];
+  if (recap.trackCount > 1) cards.push({
+    id: 'variety',
+    body: (
+      <div className="story-center">
+        <h1 className="story-title">{s$.variety}</h1>
+        <div className="story-counts story-summary-grid">
+          <div>
+            <b>{recap.trackCount.toLocaleString(lang)}</b>
+            <span>{t.recap.tracks(recap.trackCount)}</span>
+          </div>
+          {recap.artistCount > 0 && (
+            <div>
+              <b>{recap.artistCount.toLocaleString(lang)}</b>
+              <span>{t.recap.artists(recap.artistCount)}</span>
+            </div>
+          )}
+        </div>
+      </div>
+    ),
+  });
+  if (album) cards.push({
+    id: 'album',
+    body: (
+      <div className="story-center">
+        <div className="story-kicker">{s$.album}</div>
+        <Cover src={coverUrl(album.album.coverUri, 400) || trackCover(album.track, 400)} size={220} className="story-cover square" />
+        <h1 className="story-title">{album.album.title}</h1>
+        <p className="story-note">{t.recap.plays(album.plays)}</p>
+      </div>
+    ),
+  });
+  if (peakDay) {
+    const peakMinutes = Math.round(peakDay.seconds / 60);
+    cards.push({
+      id: 'peak-day',
+      body: (
+        <div className="story-center">
+          <div className="story-kicker">{s$.peakDay}</div>
+          <div className="story-big">{peakMinutes.toLocaleString(lang)}</div>
+          <div className="story-sub">{t.recap.minutes(peakMinutes)}</div>
+          <h1 className="story-title">{days.format(peakDay.at)}</h1>
+        </div>
+      ),
+    });
+  }
+  if (streak) cards.push({
+    id: 'streak',
+    body: (
+      <div className="story-center">
+        <div className="story-kicker">{s$.streak}</div>
+        <h1 className="story-title">{s$.streakDays(streak.days)}</h1>
+        <p className="story-note">{days.formatRange(streak.from, streak.to)}</p>
+      </div>
+    ),
+  });
+  if (repeat) cards.push({
+    id: 'repeat-day',
+    body: (
+      <div className="story-center">
+        <div className="story-kicker">{s$.repeatDay}</div>
+        <Cover src={trackCover(repeat.track, 400)} size={220} className="story-cover square" />
+        <h1 className="story-title">{repeat.track.title}</h1>
+        <div className="story-sub">{repeat.track.artists?.map((a) => a.name).join(', ')}</div>
+        <p className="story-note">{s$.repeatNote(t.recap.times(repeat.plays), days.format(repeat.at))}</p>
+      </div>
+    ),
+  });
+  cards.push({
+    id: 'summary',
+    body: <Summary recap={recap} period={period} genre={genres[0] ? genre(genres[0].genre) : ''} />,
+  });
 
   const [index, setIndex] = useState(0);
   const [held, setHeld] = useState(false);

@@ -31,11 +31,13 @@ await step('recap: the month summed up from the plays (here and, for the last da
 });
 
 await step('recap as stories: cards one after another, the summary copied as a 1080×1920 picture', async () => {
-  // The user's pick after 1.9.0. Recap is open from the step above.
+  await page.click('[data-testid="nav-history"]');
+  await page.click('[data-testid="history-recap"]');
   await page.click('[data-testid="recap-stories-open"]');
   await page.waitForSelector('[data-testid="recap-stories"]');
   const seen = [];
-  for (let i = 0; i < 12; i++) {
+  const count = await page.locator('.story-progress').count();
+  for (let i = 0; i < count; i++) {
     const card = await page.locator('[data-testid="story-card"]').getAttribute('data-card');
     if (!seen.includes(card)) {
       seen.push(card);
@@ -58,6 +60,56 @@ await step('recap as stories: cards one after another, the summary copied as a 1
   await page.click('[data-testid="stories-close"]');
   await page.waitForSelector('[data-testid="recap-stories"]', { state: 'detached' });
   console.log(`       cards: ${seen.join(', ')}`);
+});
+
+await step('recap stories: yearly listening highlights show their values and lead to the summary', async () => {
+  await page.click('[data-testid="nav-history"]');
+  await page.click('[data-testid="history-recap"]');
+  await page.getByRole('button', { name: String(new Date().getFullYear()), exact: true }).click();
+  await page.waitForSelector('[data-testid="recap-track"]', { timeout: 30000 });
+  await page.evaluate(() => {
+    const { playLog } = window.__wave;
+    const highlights = playLog.highlights.bind(playLog);
+    window.restoreRecapHighlights = () => { playLog.highlights = highlights; };
+    const album = { id: 321, title: 'Oni Album', artists: [] };
+    const track = { id: '123', title: 'Oni Track', artists: [{ id: 456, name: 'Oni Artist' }], albums: [album] };
+    const at = new Date(new Date().getFullYear(), 0, 1).getTime();
+    playLog.highlights = () => ({
+      album: { album, track, plays: 4 },
+      peakDay: { at, seconds: 7200 },
+      streak: { from: at, to: at + 3 * 24 * 3600 * 1000, days: 4 },
+      repeat: { track, at, plays: 5 },
+    });
+  });
+  const expected = new Map([
+    ['variety', /трек/],
+    ['album', /Oni Album/],
+    ['peak-day', /120/],
+    ['streak', /4 дня подряд/],
+    ['repeat-day', /Oni Track/],
+  ]);
+  const card = page.getByTestId('story-card');
+  try {
+    await page.getByTestId('recap-stories-open').click();
+    const count = await page.locator('.story-progress').count();
+    for (let i = 0; i < count; i++) {
+      const current = await card.getAttribute('data-card');
+      if (current === 'summary') break;
+      const text = expected.get(current);
+      if (text) {
+        const content = await card.innerText();
+        if (!text.test(content)) throw new Error(current + ': ' + content);
+        await shot('story-' + current);
+        expected.delete(current);
+      }
+      await page.getByTestId('story-next').click();
+    }
+    const last = await card.getAttribute('data-card');
+    if (expected.size || last !== 'summary') throw new Error('missing cards: ' + [...expected.keys()].join(', ') + '; last: ' + last);
+  } finally {
+    await page.evaluate(() => window.restoreRecapHighlights());
+    if (await page.getByTestId('stories-close').count()) await page.getByTestId('stories-close').click();
+  }
 });
 
 await step('where the music plays from follows the interface language: a mix started in Russian reads in English', async () => {

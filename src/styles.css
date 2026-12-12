@@ -3202,6 +3202,31 @@ html.ios .toast {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.story-counts {
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  margin-top: 12px;
+}
+.story-counts b {
+  color: var(--gold);
+  font-size: clamp(24px, 6vw, 42px);
+  font-variant-numeric: tabular-nums;
+}
+.story-peak-day {
+  background:
+    radial-gradient(ellipse at 50% 30%, #633615, transparent 56%),
+    linear-gradient(160deg, #211816, #0d0a09 80%);
+}
+.story-streak {
+  background:
+    repeating-linear-gradient(165deg, transparent 0 52px, rgba(199, 154, 84, 0.11) 53px 54px),
+    linear-gradient(145deg, #2b1915, #171514 58%, #351216);
+}
+.story-repeat-day {
+  background:
+    repeating-radial-gradient(circle at 50% 48%, transparent 0 34px, rgba(217, 39, 46, 0.16) 36px 38px),
+    linear-gradient(165deg, #211816, #10090a 72%, #351216);
+}
 .story-actions {
   display: flex;
   flex-wrap: wrap;

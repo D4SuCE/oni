@@ -820,8 +820,11 @@ async function recap() {
     return card && Math.abs(card.getBoundingClientRect().width - window.innerWidth) < 2;
   }, 2000));
   let summary = false;
-  for (let i = 0; i < 12 && !summary; i++) {
+  let variety = false;
+  const cards = document.querySelectorAll('.story-progress').length;
+  for (let i = 0; i < cards && !summary; i++) {
     const c = document.querySelector<HTMLElement>('[data-testid="story-card"]');
+    if (c?.dataset.card === 'variety') variety = true;
     if (c?.dataset.card === 'summary') summary = true;
     else {
       const r = c!.getBoundingClientRect();
@@ -843,7 +846,7 @@ async function recap() {
   c.dispatchEvent(new PointerEvent('pointerup', touch(r.top + 420)));
   const swiped = await until(() => !document.querySelector('[data-testid="recap-stories"]'), 3000);
   if (!swiped) click('[data-testid="stories-close"]');
-  report('recap-stories', Boolean(opened) && full && summary && shareOk && swiped, `${full ? 'full screen' : 'not full screen'}, summary ${summary ? 'reached' : 'not reached'}, share ${shareOk ? 'there' : 'missing'}, ${swiped ? 'closed by a pull down' : 'a pull down did not close it'}`);
+  report('recap-stories', Boolean(opened) && full && summary && shareOk && swiped && (tracks < 2 || variety), `${cards} cards, variety ${variety ? 'shown' : 'missing'}, ${full ? 'full screen' : 'not full screen'}, summary ${summary ? 'reached' : 'not reached'}, share ${shareOk ? 'there' : 'missing'}, ${swiped ? 'closed by a pull down' : 'a pull down did not close it'}`);
 }
 
 /** The beat pulse on the phone: the native player sends the bass, the page finds kicks in it and
