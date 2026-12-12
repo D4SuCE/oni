@@ -320,9 +320,27 @@ export class YandexMusic {
     return this.call<ArtistInfo>(`/artists/${id}/brief-info`);
   }
 
+  private artistTrackPage(id: number | string, page: number, pageSize: number) {
+    return this.call<{ tracks: Track[]; pager: { page: number; perPage: number; total: number } }>(
+      `/artists/${id}/tracks`, { query: { page, 'page-size': pageSize } },
+    );
+  }
+
   async artistTracks(id: number | string, page = 0, pageSize = 50) {
-    const r = await this.call<{ tracks: Track[] }>(`/artists/${id}/tracks`, { query: { page, 'page-size': pageSize } });
-    return r.tracks;
+    return (await this.artistTrackPage(id, page, pageSize)).tracks;
+  }
+
+  async allArtistTracks(id: number | string): Promise<Track[]> {
+    const tracks: Track[] = [];
+    for (let page = 0; ; page++) {
+      const part = await this.artistTrackPage(id, page, 100);
+      tracks.push(...part.tracks);
+      const { pager } = part;
+      if (tracks.length >= pager.total) return tracks;
+      if (pager.page !== page || !part.tracks.length || (page + 1) * pager.perPage >= pager.total) {
+        throw new Error(tr().artist.incompleteTracks);
+      }
+    }
   }
 
   async similarTracks(id: string) {
