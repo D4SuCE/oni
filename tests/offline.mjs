@@ -55,14 +55,24 @@ let { app, page } = await launch();
 let title = '';
 
 await step('download a track: encrypted on disk, then it plays from the file', async () => {
-  await page.waitForSelector('[data-testid="mix-card"]', { timeout: 60000 });
-  await page.locator('[data-testid="mix-card"]').first().click();
-  const row = page.locator('.track-row').first();
+  // This scenario needs a catalog cover. The first track in a personal mix may be an upload without one.
+  await page.click('[data-testid="nav-home"]');
+  const id = await page.evaluate(async () => {
+    const { api, useApp } = window.__wave;
+    const liked = useApp.getState().liked;
+    const chart = (await api.chart()).slice(0, 20);
+    const track = chart.find((t) => t.available !== false && !liked.has(String(t.id)) && (t.coverUri || t.albums?.[0]?.coverUri || t.ogImage));
+    return track?.id;
+  });
+  if (!id) throw new Error('need a playable track with a catalog cover in the first twenty tracks of the chart');
+  const row = page.locator('.track-row[data-track-id="' + id + '"]').first();
   await row.waitFor();
   title = await row.locator('.tr-title').innerText();
-  await row.click({ button: 'right' });
-  await page.locator('.menu-item', { hasText: 'Скачать' }).click();
-  await row.locator('[data-testid="saved-mark"]').waitFor({ timeout: 60000 });
+  if (!(await row.getByTestId('saved-mark').count())) {
+    await row.click({ button: 'right' });
+    await page.locator('.menu-item', { hasText: 'Скачать' }).click();
+    await row.getByTestId('saved-mark').waitFor({ timeout: 60000 });
+  }
 
   // The track, encrypted, and its cover beside it.
   await page.waitForFunction(() => window.__wave.offline.entries()[0]?.cover, null, { timeout: 15000 });
