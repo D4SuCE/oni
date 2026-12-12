@@ -433,6 +433,11 @@ async function openArtist({ id, name }) {
   await page.getByRole('heading', { name, exact: true }).waitFor({ timeout: 15000 });
 }
 
+async function waitArtistQueue({ id }) {
+  await page.waitForFunction((id) => window.__wave.usePlayer.getState().source?.list === 'artist:' + id, id, { timeout: 15000 });
+  await waitPlaying(0.5);
+}
+
 async function artistCatalog(id) {
   // Read Yandex's order independently, with different page boundaries than the app.
   return page.evaluate(async (id) => {
@@ -449,10 +454,21 @@ async function artistCatalog(id) {
 const queueIds = () => page.evaluate(() => window.__wave.usePlayer.getState().queue.map((t) => String(t.id)));
 const rowIds = () => artistRows.evaluateAll((rows) => rows.map((row) => row.dataset.trackId));
 
+function sameIds(label, actual, expected) {
+  const offset = expected.findIndex((id, i) => id !== actual[i]);
+  if (actual.length !== expected.length || offset !== -1) {
+    throw new Error([label, actual.length, expected.length, offset, actual[offset], expected[offset]].join(" / "));
+  }
+}
+
 await step('artist catalog: Pause and Resume hold the second track and its position', async () => {
+  await openArtist(metallica);
+  await page.getByTestId('radio').click();
+  await page.waitForFunction(() => window.__wave.usePlayer.getState().source?.kind === 'wave');
+  await waitPlaying(0.5);
   await openArtist(joshua);
   await artistPlay.click();
-  await waitPlaying(0.5);
+  await waitArtistQueue(joshua);
   await page.click('[data-testid="next"]');
   await page.waitForFunction(() => window.__wave.usePlayer.getState().index === 1);
   await waitPlaying(2);
@@ -492,20 +508,24 @@ await step('artist catalog: the header, selected row and expanded list share the
     };
   });
   try {
+    await openArtist(joshua);
+    await page.getByTestId('radio').click();
+    await page.waitForFunction(() => window.__wave.usePlayer.getState().source?.kind === 'wave');
+    await waitPlaying(0.5);
     await openArtist(metallica);
     await artistPlay.click();
-    await waitPlaying(0.5);
+    await waitArtistQueue(metallica);
     const previousQueue = await queueIds();
     assert.ok(longer.length > 200);
-    assert.deepEqual(previousQueue, longer.filter((t) => t.available).map((t) => t.id));
+    sameIds('Metallica header', previousQueue, longer.filter((t) => t.available).map((t) => t.id));
     const previousTrack = await page.evaluate(() => String(window.__wave.current()?.id));
 
     await openArtist(joshua);
     assert.equal(await artistRows.count(), 5);
     await page.getByRole('button', { name: 'Показать все', exact: true }).click();
     await page.waitForFunction((n) => document.querySelectorAll('.track-row').length >= n, catalog.length, { timeout: 10000 });
-    assert.deepEqual(await rowIds(), catalog.map((t) => t.id));
-    assert.deepEqual(await queueIds(), previousQueue);
+    sameIds('Joshua expanded rows', await rowIds(), catalog.map((t) => t.id));
+    sameIds('queue after expansion', await queueIds(), previousQueue);
     assert.equal(await page.evaluate(() => String(window.__wave.current()?.id)), previousTrack);
     assert.equal(await page.evaluate(() => window.__wave.audio.paused), false);
     await page.getByRole('button', { name: 'Свернуть', exact: true }).click();
@@ -516,22 +536,22 @@ await step('artist catalog: the header, selected row and expanded list share the
     const selected = (await rowIds())[0];
     assert.notEqual(selected, playable[0]);
     await artistRows.first().locator('.tr-play').click();
-    await waitPlaying(0.5);
+    await waitArtistQueue(joshua);
     assert.equal(await page.evaluate(() => String(window.__wave.current()?.id)), selected);
-    assert.deepEqual(await queueIds(), playable);
+    sameIds('Joshua selected row queue', await queueIds(), playable);
     assert.equal((await artistPlay.innerText()).trim(), 'Пауза');
 
     await openArtist(metallica);
     await artistPlay.click();
-    await waitPlaying(0.5);
+    await waitArtistQueue(metallica);
     await openArtist(joshua);
     await artistPlay.click();
-    await page.waitForFunction((id) => String(window.__wave.current()?.id) === id, playable[0]);
-    await waitPlaying(0.5);
-    assert.deepEqual(await queueIds(), playable);
+    await waitArtistQueue(joshua);
+    assert.equal(await page.evaluate(() => String(window.__wave.current()?.id)), playable[0]);
+    sameIds('Joshua header queue', await queueIds(), playable);
     await page.getByRole('button', { name: 'Вперемешку', exact: true }).click();
     await page.waitForFunction((previous) => window.__wave.usePlayer.getState().queue.map((t) => String(t.id)).join() !== previous, playable.join());
-    assert.deepEqual((await queueIds()).sort(), [...playable].sort());
+    sameIds('Joshua shuffled queue', (await queueIds()).sort(), [...playable].sort());
     assert.equal((await artistPlay.innerText()).trim(), 'Пауза');
   } finally {
     await page.evaluate(() => window.restoreArtistPreview());
@@ -584,6 +604,7 @@ await step('a long ordinary playlist keeps every track in Yandex order even when
     await page.waitForFunction((n) => document.querySelectorAll('.track-row').length >= n, list.total);
     assert.deepEqual(await rowIds(), list.rows);
     assert.deepEqual(await queueIds(), list.playable);
+    console.log('       Ordinary playlist:', list.total, 'rows,', list.playable.length, 'playable,', early.length, 'before the rest came in');
   } finally {
     await page.evaluate(() => {
       window.restorePlaylistApi();
