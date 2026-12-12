@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import assert from 'node:assert/strict';
 import { app, page, SLOW, step, shot, waitPlaying } from './harness.mjs';
 
 await step('search inside Liked: the list narrows, and a found track plays the whole list from it', async () => {
@@ -419,5 +420,174 @@ await step('like then unlike a playlist (reverted)', async () => {
   } finally {
     // Never leave the test's like on the real account, even if the like shows up late.
     if (!(await serverBecomes(false))) await page.evaluate((p) => window.__wave.api.setPlaylistLiked(p, false), target);
+  }
+});
+
+const joshua = { id: 9682124, name: 'Joshua Kyan Aalampour' };
+const metallica = { id: 3121, name: 'Metallica' };
+const artistPlay = page.locator('.page-actions .primary');
+const artistRows = page.locator('.track-row');
+
+async function openArtist({ id, name }) {
+  await page.evaluate((id) => window.__wave.navigate({ name: 'artist', id }), id);
+  await page.getByRole('heading', { name, exact: true }).waitFor({ timeout: 15000 });
+}
+
+async function artistCatalog(id) {
+  // Read Yandex's order independently, with different page boundaries than the app.
+  return page.evaluate(async (id) => {
+    const { api } = window.__wave;
+    const tracks = [];
+    for (let p = 0; ; p++) {
+      const part = await api.artistTracks(id, p, 50);
+      tracks.push(...part);
+      if (part.length < 50) return tracks.map((t) => ({ id: String(t.id), available: t.available !== false }));
+    }
+  }, id);
+}
+
+const queueIds = () => page.evaluate(() => window.__wave.usePlayer.getState().queue.map((t) => String(t.id)));
+const rowIds = () => artistRows.evaluateAll((rows) => rows.map((row) => row.dataset.trackId));
+
+await step('artist catalog: Pause and Resume hold the second track and its position', async () => {
+  await openArtist(joshua);
+  await artistPlay.click();
+  await waitPlaying(0.5);
+  await page.click('[data-testid="next"]');
+  await page.waitForFunction(() => window.__wave.usePlayer.getState().index === 1);
+  await waitPlaying(2);
+  const position = () => page.evaluate(() => ({
+    id: String(window.__wave.current()?.id),
+    time: window.__wave.audio.currentTime,
+  }));
+  const before = await position();
+  await artistPlay.click();
+  await page.getByRole('button', { name: 'Продолжить', exact: true }).waitFor({ timeout: 5000 });
+  assert.equal(await page.evaluate(() => window.__wave.audio.paused), true);
+  const paused = await position();
+  assert.equal(paused.id, before.id);
+  assert.ok(paused.time >= before.time && paused.time - before.time < 1);
+  await artistPlay.click();
+  await waitPlaying(paused.time + 0.1);
+  assert.equal((await position()).id, before.id);
+  await openArtist(metallica);
+  assert.equal((await artistPlay.innerText()).trim(), 'Слушать');
+  await openArtist(joshua);
+  assert.equal((await artistPlay.innerText()).trim(), 'Пауза');
+});
+
+await step('artist catalog: the header, selected row and expanded list share the complete Yandex order', async () => {
+  const [catalog, longer] = await Promise.all([artistCatalog(joshua.id), artistCatalog(metallica.id)]);
+  assert.ok(catalog.length > 100, 'Joshua must span more than one 100-track page');
+  const playable = catalog.filter((t) => t.available).map((t) => t.id);
+  // Make the preview order differ from the catalog to catch playback that uses the row index.
+  await page.evaluate(() => {
+    const { api } = window.__wave;
+    const artist = api.artist.bind(api);
+    window.restoreArtistPreview = () => { api.artist = artist; };
+    api.artist = async (...args) => {
+      const info = await artist(...args);
+      const [first, second, ...rest] = info.popularTracks;
+      return { ...info, popularTracks: [second, first, ...rest] };
+    };
+  });
+  try {
+    await openArtist(metallica);
+    await artistPlay.click();
+    await waitPlaying(0.5);
+    const previousQueue = await queueIds();
+    assert.ok(longer.length > 200);
+    assert.deepEqual(previousQueue, longer.filter((t) => t.available).map((t) => t.id));
+    const previousTrack = await page.evaluate(() => String(window.__wave.current()?.id));
+
+    await openArtist(joshua);
+    assert.equal(await artistRows.count(), 5);
+    await page.getByRole('button', { name: 'Показать все', exact: true }).click();
+    await page.waitForFunction((n) => document.querySelectorAll('.track-row').length >= n, catalog.length, { timeout: 10000 });
+    assert.deepEqual(await rowIds(), catalog.map((t) => t.id));
+    assert.deepEqual(await queueIds(), previousQueue);
+    assert.equal(await page.evaluate(() => String(window.__wave.current()?.id)), previousTrack);
+    assert.equal(await page.evaluate(() => window.__wave.audio.paused), false);
+    await page.getByRole('button', { name: 'Свернуть', exact: true }).click();
+    assert.equal(await artistRows.count(), 5);
+
+    await openArtist(metallica);
+    await openArtist(joshua);
+    const selected = (await rowIds())[0];
+    assert.notEqual(selected, playable[0]);
+    await artistRows.first().locator('.tr-play').click();
+    await waitPlaying(0.5);
+    assert.equal(await page.evaluate(() => String(window.__wave.current()?.id)), selected);
+    assert.deepEqual(await queueIds(), playable);
+    assert.equal((await artistPlay.innerText()).trim(), 'Пауза');
+
+    await openArtist(metallica);
+    await artistPlay.click();
+    await waitPlaying(0.5);
+    await openArtist(joshua);
+    await artistPlay.click();
+    await page.waitForFunction((id) => String(window.__wave.current()?.id) === id, playable[0]);
+    await waitPlaying(0.5);
+    assert.deepEqual(await queueIds(), playable);
+    await page.getByRole('button', { name: 'Вперемешку', exact: true }).click();
+    await page.waitForFunction((previous) => window.__wave.usePlayer.getState().queue.map((t) => String(t.id)).join() !== previous, playable.join());
+    assert.deepEqual((await queueIds()).sort(), [...playable].sort());
+    assert.equal((await artistPlay.innerText()).trim(), 'Пауза');
+  } finally {
+    await page.evaluate(() => window.restoreArtistPreview());
+  }
+});
+
+await step('a long ordinary playlist keeps every track in Yandex order even when played before loading finishes', async () => {
+  const list = await page.evaluate(async () => {
+    const { api } = window.__wave;
+    const target = (await api.playlists()).filter((p) => p.kind !== 3).sort((a, b) => b.trackCount - a.trackCount)[0];
+    const rich = await api.playlist(target.uid, target.kind);
+    return {
+      uid: target.uid, kind: target.kind, total: rich.trackCount,
+      rows: rich.tracks.filter((x) => x.track).map((x) => String(x.id)),
+      playable: rich.tracks.filter((x) => x.track && x.track.available !== false).map((x) => String(x.id)),
+      secondPartId: String(rich.tracks[100]?.id),
+    };
+  });
+  assert.equal(list.rows.length, list.total);
+  assert.ok(list.total > 100, 'the ordinary playlist needs a second batch');
+  // Hold its second batch until Play is pressed, regardless of the connection's speed.
+  await page.evaluate(({ uid, kind, secondPartId }) => {
+    const { api } = window.__wave;
+    const playlist = api.playlist.bind(api);
+    const tracks = api.tracks.bind(api);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    api.playlist = (owner, type, rich) => playlist(owner, type, owner === uid && type === kind ? false : rich);
+    api.tracks = async (keys) => {
+      if (keys[0]?.split(':')[0] === secondPartId) await held;
+      return tracks(keys);
+    };
+    window.releasePlaylistBatch = release;
+    window.restorePlaylistApi = () => {
+      release();
+      api.playlist = playlist;
+      api.tracks = tracks;
+    };
+    window.__wave.navigate({ name: 'playlist', uid, kind });
+  }, list);
+  try {
+    await page.waitForFunction(() => document.querySelectorAll('.track-row').length === 100, null, { timeout: 15000 });
+    assert.equal(await page.getByTestId('list-loading').count(), 1);
+    await page.getByTestId('list-play').click();
+    const early = await queueIds();
+    assert.ok(early.length > 0 && early.length < list.playable.length);
+    assert.deepEqual(early, list.playable.slice(0, early.length));
+    await page.evaluate(() => window.releasePlaylistBatch());
+    await page.getByTestId('list-loading').waitFor({ state: 'detached', timeout: 30000 });
+    await page.waitForFunction((n) => document.querySelectorAll('.track-row').length >= n, list.total);
+    assert.deepEqual(await rowIds(), list.rows);
+    assert.deepEqual(await queueIds(), list.playable);
+  } finally {
+    await page.evaluate(() => {
+      window.restorePlaylistApi();
+      window.__wave.audio.pause();
+    });
   }
 });
