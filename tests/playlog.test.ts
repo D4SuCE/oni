@@ -141,5 +141,40 @@ await test("keep mine offline: On Repeat downloads only what was heard three tim
   assert(JSON.stringify(kept) === '["loved"]', JSON.stringify(kept));
 });
 
+
+await test('story highlights: longest run, busiest day, album and same-day repeats include synced Oni plays', () => {
+  const log = new PlayLog(memory(), () => at(2026, 11, 3));
+  const a = track('a', [kino]);
+  const b = { ...track('b', [aria]), albums: [{ id: 2, title: 'B', artists: [] }] };
+  const c = track('c', [kino]);
+  // The synced Oni play replaces this estimated play from Yandex's history.
+  log.mergeRemote([{ date: at(2026, 10, 25), tracks: [a] }, { date: at(2026, 10, 26), tracks: [c] }]);
+  log.record(a, at(2026, 10, 25, 9), 180);
+  log.record(a, at(2026, 10, 25, 10), 180);
+  log.record(b, at(2026, 10, 24), 130);
+  log.record(b, at(2026, 10, 26), 300);
+  log.record(b, at(2026, 11, 1), 600); // outside October
+  log.setRemote([{ tracks: { a }, plays: [{ id: 'a', at: at(2026, 10, 25, 11), s: 180 }] }]);
+
+  const result = log.highlights(monthOf(2026, 10));
+  assert(result.album?.album.id === 1 && result.album.plays === 4, JSON.stringify(result.album));
+  assert(result.peakDay?.at === at(2026, 10, 25, 0) && result.peakDay.seconds === 540, JSON.stringify(result.peakDay));
+  assert(result.streak?.from === at(2026, 10, 24, 0) && result.streak.to === at(2026, 10, 26, 0) && result.streak.days === 3, JSON.stringify(result.streak));
+  assert(result.repeat?.track.id === 'a' && result.repeat.plays === 3 && result.repeat.at === at(2026, 10, 25, 0), JSON.stringify(result.repeat));
+
+  const sparse = log.highlights(monthOf(2026, 11));
+  assert(Object.values(sparse).every((x) => x === undefined), JSON.stringify(sparse));
+});
+
+await test('story highlights: non-consecutive days break a streak, estimated Yandex plays cannot make a repeat', () => {
+  const log = new PlayLog(memory(), () => at(2026, 11, 3));
+  const a = track('a', [kino]);
+  log.mergeRemote([{ date: at(2026, 10, 2), tracks: [a] }, { date: at(2026, 10, 4), tracks: [a] }]);
+  log.record(a, at(2026, 10, 4, 17), 180);
+  log.record(a, at(2026, 10, 4, 18), 180);
+  const result = log.highlights(monthOf(2026, 10));
+  assert(!result.streak && !result.repeat, JSON.stringify(result));
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

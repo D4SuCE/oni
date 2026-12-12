@@ -4,7 +4,7 @@
 // about thirteen months, so a month and a year can be summed up. Other devices' plays come from
 // Yandex's days (mergeRemote); the first start fills it from the recent plays (seed).
 
-import type { Artist, Track } from '../api/types.ts';
+import type { Album, Artist, Track } from '../api/types.ts';
 import type { KeyValueStore } from '../wave/history.ts';
 
 export interface LoggedPlay {
@@ -28,6 +28,18 @@ export interface Recap {
   /** `track`: the artist's most played one (its cover stands for the artist). */
   artists: { artist: Artist; plays: number; seconds: number; track: Track }[];
   genres: { genre: string; plays: number }[];
+}
+
+export interface RecapHighlights {
+  album?: { album: Album; track: Track; plays: number };
+  peakDay?: { at: number; seconds: number };
+  streak?: { from: number; to: number; days: number };
+  repeat?: { track: Track; at: number; plays: number };
+}
+
+interface Period {
+  from: number;
+  to: number;
 }
 
 const KEY = 'player.playlog.v1';
@@ -176,19 +188,15 @@ export class PlayLog {
   }
 
   /** Sums up the plays in [from, to). */
-  recap({ from, to }: { from: number; to: number }): Recap {
-    // Another Oni's own plays stand in for what Yandex's history told of the same track that day
-    // (there: once, for the track's length; here: as heard).
-    const theirs = this.remote.flatMap((d) => d.plays.filter((p) => !p.r && p.at >= from && p.at < to));
-    const told = new Set(theirs.map((p) => `${p.id}@${dayOf(p.at)}`));
-    const plays = [...this.data.plays.filter((p) => p.at >= from && p.at < to && !(p.r && told.has(`${p.id}@${dayOf(p.at)}`))), ...theirs];
+  recap(period: Period): Recap {
+    const plays = this.playsIn(period);
     const tracks = new Map<string, { track: Track; plays: number; seconds: number }>();
     const artists = new Map<string, { artist: Artist; plays: number; seconds: number; track: Track; best: number }>();
     const genres = new Map<string, number>();
     const days = new Set<number>();
     let seconds = 0;
     for (const p of plays) {
-      const track = this.data.tracks[p.id] ?? this.remote.find((d) => d.tracks[p.id])?.tracks[p.id];
+      const track = this.trackFor(p.id);
       if (!track) continue;
       seconds += p.s;
       days.add(dayOf(p.at));
@@ -219,6 +227,66 @@ export class PlayLog {
       artists: [...artists.values()].sort(byPlays).map((x) => ({ artist: x.artist, plays: x.plays, seconds: x.seconds, track: x.track })),
       genres: [...genres].map(([genre, plays]) => ({ genre, plays })).sort((a, b) => b.plays - a.plays),
     };
+  }
+
+  /** Extra stories are calculated only when the user opens a recap. */
+  highlights(period: Period): RecapHighlights {
+    const days = new Map<number, number>();
+    const albums = new Map<number, { album: Album; track: Track; plays: number; seconds: number }>();
+    const repeats = new Map<string, { track: Track; at: number; plays: number }>();
+    for (const p of this.playsIn(period)) {
+      const track = this.trackFor(p.id);
+      if (!track || p.s <= 0) continue;
+      const at = dayOf(p.at);
+      days.set(at, (days.get(at) ?? 0) + p.s);
+
+      const album = track.albums?.[0];
+      if (album) {
+        const stats = albums.get(album.id) ?? { album, track, plays: 0, seconds: 0 };
+        stats.plays++;
+        stats.seconds += p.s;
+        albums.set(album.id, stats);
+      }
+
+      // Yandex's history contributes only a daily estimate, so only Oni logs count toward repeats.
+      if (!p.r) {
+        const key = `${p.id}@${at}`;
+        const stats = repeats.get(key) ?? { track, at, plays: 0 };
+        stats.plays++;
+        repeats.set(key, stats);
+      }
+    }
+
+    let peakDay: RecapHighlights['peakDay'];
+    let streak: RecapHighlights['streak'];
+    let run: NonNullable<RecapHighlights['streak']> | undefined;
+    for (const [at, seconds] of [...days].sort(([a], [b]) => a - b)) {
+      if (!peakDay || seconds > peakDay.seconds) peakDay = { at, seconds };
+      // Step through local dates. A day across a clock change need not last exactly 24 hours.
+      const previous = new Date(at);
+      previous.setDate(previous.getDate() - 1);
+      run = run?.to === previous.getTime() ? { from: run.from, to: at, days: run.days + 1 } : { from: at, to: at, days: 1 };
+      if (!streak || run.days > streak.days) streak = run;
+    }
+    const [album] = [...albums.values()].sort((a, b) => b.plays - a.plays || b.seconds - a.seconds || a.album.id - b.album.id);
+    const [repeat] = [...repeats.values()].sort((a, b) => b.plays - a.plays || a.at - b.at || a.track.id.localeCompare(b.track.id));
+    return {
+      album: album && album.plays > 1 ? album : undefined,
+      peakDay: days.size > 1 ? peakDay : undefined,
+      streak: streak && streak.days > 1 ? streak : undefined,
+      repeat: repeat && repeat.plays >= 3 ? repeat : undefined,
+    };
+  }
+
+  private playsIn({ from, to }: Period) {
+    // Another Oni's own plays stand in for what Yandex's history told of the same track that day.
+    const theirs = this.remote.flatMap((d) => d.plays.filter((p) => !p.r && p.at >= from && p.at < to));
+    const told = new Set(theirs.map((p) => `${p.id}@${dayOf(p.at)}`));
+    return [...this.data.plays.filter((p) => p.at >= from && p.at < to && !(p.r && told.has(`${p.id}@${dayOf(p.at)}`))), ...theirs];
+  }
+
+  private trackFor(id: string) {
+    return this.data.tracks[id] ?? this.remote.find((d) => d.tracks[id])?.tracks[id];
   }
 
   private add(track: Track, play: LoggedPlay) {

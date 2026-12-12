@@ -10,6 +10,7 @@ import { Cover } from '../components/Common.tsx';
 import { useGenreTitles } from '../components/Mixes.tsx';
 import { Segmented } from '../components/Wave.tsx';
 import { useLang, useT } from '../i18n.ts';
+import type { Recap, RecapHighlights } from '../player/playLog.ts';
 import { playLog, playTracks, useRecent } from '../player/player.ts';
 import { errorText, navigate, refreshPlaylists, toast } from '../store.ts';
 import { isIos } from '../ui/platform.ts';
@@ -40,7 +41,7 @@ export function RecapView() {
   const lang = useLang((s) => s.lang);
   const genreTitles = useGenreTitles();
   const [period, setPeriod] = useState<Period>('month');
-  const [stories, setStories] = useState(false);
+  const [stories, setStories] = useState<{ recap: Recap; highlights: RecapHighlights; period: string } | null>(null);
   // Bumped once other devices' days are in.
   const [version, setVersion] = useState(0);
   useEffect(() => {
@@ -111,14 +112,14 @@ export function RecapView() {
             <button className="btn primary" onClick={() => playTracks(top, 0, title)} data-testid="recap-play">
               <Play size={16} fill="currentColor" /> {r$.play}
             </button>
-            <button className="btn glass-btn" onClick={() => setStories(true)} data-testid="recap-stories-open">
+            <button className="btn glass-btn" onClick={() => setStories({ recap, highlights: playLog.highlights({ from, to }), period: name })} data-testid="recap-stories-open">
               <BookOpen size={16} /> {r$.storiesButton}
             </button>
             <button className="btn glass-btn" onClick={save} data-testid="recap-save">
               <ListPlus size={16} /> {r$.save}
             </button>
           </div>
-          {stories && <RecapStories recap={recap} period={name} genreTitles={genreTitles} onClose={() => setStories(false)} />}
+          {stories && <RecapStories {...stories} genreTitles={genreTitles} onClose={() => setStories(null)} />}
 
           <section className="section">
             <div className="section-head">
