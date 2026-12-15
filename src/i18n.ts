@@ -844,6 +844,7 @@ const ru = {
     quit: 'Выход',
   },
   errors: {
+    accountTimeout: 'Яндекс Музыка не ответила вовремя',
     noTransport: 'Нет платформенного транспорта: запустите приложение через Electron',
     title: 'Что-то пошло не так',
     screenHint: 'Интерфейс остановился из-за ошибки. Обычно помогает перезагрузка, подробности записаны в журнал.',
@@ -1670,6 +1671,7 @@ const en: Dict = {
     quit: 'Quit',
   },
   errors: {
+    accountTimeout: 'Yandex Music did not respond in time',
     noTransport: 'No platform transport: run the app through Electron',
     title: 'Something went wrong',
     screenHint: 'The interface stopped because of an error. Reloading usually helps; details are saved to the log.',

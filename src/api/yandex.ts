@@ -177,9 +177,17 @@ export class YandexMusic {
 
   // ------------------------------------------------------------------ account
 
-  async account(force = false): Promise<Account> {
+  async account(force = false, timeoutMs?: number): Promise<Account> {
     if (this.me && !force) return this.me;
-    const r = await this.call('/account/status');
+    const request = this.call('/account/status');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The app can open its local library even if the native network request is still pending.
+    const r = await (timeoutMs === undefined ? request : Promise.race([
+      request,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new NetworkError(tr().errors.accountTimeout)), timeoutMs);
+      }),
+    ])).finally(() => clearTimeout(timer));
     this.me = {
       uid: r.account.uid,
       login: r.account.login,

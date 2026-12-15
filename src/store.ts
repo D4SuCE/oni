@@ -136,12 +136,16 @@ export function errorText(e: unknown) {
 // --------------------------------------------------------------------- auth
 
 export async function init() {
-  if (!(await transport.hasToken())) {
-    set({ auth: 'login' });
-    return;
-  }
+  let cached: Account | null = null;
   try {
-    const account = await api.account(true);
+    if (!(await transport.hasToken())) {
+      set({ auth: 'login' });
+      return;
+    }
+    cached = loadJson<Account | null>(ACCOUNT_CACHE, null);
+    if (cached && !navigator.onLine) return goOffline(cached);
+
+    const account = await api.account(true, cached ? 5_000 : 20_000);
     storage.setItem(ACCOUNT_CACHE, JSON.stringify(account));
     set({ account, auth: 'ready', offline: false });
     setOfflineMode(false);
@@ -150,7 +154,6 @@ export async function init() {
     startOnline(account);
   } catch (e) {
     // No network (not a refused token): start from what was saved last time, with the downloads.
-    const cached = loadJson<Account | null>(ACCOUNT_CACHE, null);
     if (!signInRefused(e) && cached) return goOffline(cached);
     toast(tr().toast.loginFailed(errorText(e)));
     set({ auth: 'login' });
