@@ -1,5 +1,5 @@
 {
-  "version": "5.128.0",
+  "version": "5.131.0",
   "endpoints": [
     "DELETE pin/album",
     "DELETE pin/artist",
@@ -20,7 +20,6 @@
     "GET children-landing/editorial/playlist/",
     "GET clips",
     "GET clips/",
-    "GET clips/will/like",
     "GET collection/v1/waves",
     "GET concerts/",
     "GET concerts/details/",
@@ -147,6 +146,7 @@
     "PUT pin/wave",
     "PUT tracks/v2/tracks/get-batch",
     "PUT wave/rooms/",
+    "PUT wave/rooms/resolve",
     "PUT wave/v1/shares",
     "PUT wave/v1/waves/get-batch",
     "PUT wizard3/close",
@@ -185,7 +185,6 @@
     "users/",
     "users_albums",
     "users_tracks",
-    "users_xxxs",
     "ynison",
     "ynison-backoff-millis",
     "ynison-error-code",
