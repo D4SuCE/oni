@@ -1585,8 +1585,8 @@ async function offlineStartup() {
   }
 
   (window as { __oniOfflineStartup?: boolean }).__oniOfflineStartup = false;
-  window.dispatchEvent(new Event('online'));
-  const online = await until(() => useApp.getState().auth === 'ready' && !useApp.getState().offline, 15000);
+  // DNS can start answering again without the system reporting a network change.
+  const online = await until(() => useApp.getState().auth === 'ready' && !useApp.getState().offline, 30000);
   report('offline-startup', connected && kept && played && online, `connected ${connected}, library ${kept}, local track ${played}, online again ${online}`);
 }
 
