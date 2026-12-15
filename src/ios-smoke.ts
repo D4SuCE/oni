@@ -1558,7 +1558,42 @@ async function updateCheck() {
   await checkIosUpdate();
 }
 
+/** A separate app launch with the real profile and download kept by the first smoke run. */
+async function offlineStartup() {
+  const { useApp } = await import('./store.ts');
+  const connected = navigator.onLine;
+  const shown = await until(() => document.querySelector('[data-testid="offline-banner"]'), 10000);
+  const route = useApp.getState().route;
+  const kept = shown && route.name === 'library' && route.tab === 'tracks';
+  let played = false;
+  if (kept) {
+    click('[data-testid="nav-library"]');
+    await until(() => document.querySelector('[data-testid="tab-downloads"]'), 3000);
+    click('[data-testid="tab-downloads"]');
+    const firstDownload = () => document.querySelector('[data-testid="downloads-play"]')?.closest('.page')?.querySelector<HTMLElement>('.track-row[data-track-id]');
+    await until(firstDownload, 8000);
+    const row = firstDownload();
+    if (row) {
+      const id = row.dataset.trackId;
+      row.click();
+      played = await until(() => {
+        const { queue, index } = wave().usePlayer.getState();
+        const audio = wave().audio;
+        return String(queue[index]?.id) === id && audio.src.startsWith('oni-sealed:') && !audio.paused && audio.currentTime > 1;
+      }, 10000);
+    }
+  }
+
+  (window as { __oniOfflineStartup?: boolean }).__oniOfflineStartup = false;
+  window.dispatchEvent(new Event('online'));
+  const online = await until(() => useApp.getState().auth === 'ready' && !useApp.getState().offline, 15000);
+  report('offline-startup', connected && kept && played && online, `connected ${connected}, library ${kept}, local track ${played}, online again ${online}`);
+}
+
 export async function runSmoke() {
+  if ((window as { __oniOfflineStartup?: boolean }).__oniOfflineStartup) {
+    return offlineStartup().catch((e) => report('offline-startup', false, String(e)));
+  }
   if (sessionStorage.getItem(REVIVE)) return revived();
   try {
     noZoom();

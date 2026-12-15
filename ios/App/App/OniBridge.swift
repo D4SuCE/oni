@@ -31,7 +31,11 @@ class OniViewController: CAPBridgeViewController {
             _ = KeychainPlugin.store(key: KeychainPlugin.tokenKey, value: token)
             // ONI_SCREENS: the screens for the releases page instead of the smoke run (screens.yml).
             let screens = ProcessInfo.processInfo.environment["ONI_SCREENS"] == "1"
-            let flag = WKUserScript(source: screens ? "window.__oniTest = true; window.__oniScreens = true;" : "window.__oniTest = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            let offlineStartup = ProcessInfo.processInfo.environment["ONI_TEST_OFFLINE_STARTUP"] == "1"
+            var flags = "window.__oniTest = true;"
+            if screens { flags += "window.__oniScreens = true;" }
+            if offlineStartup { flags += "window.__oniOfflineStartup = true;" }
+            let flag = WKUserScript(source: flags, injectionTime: .atDocumentStart, forMainFrameOnly: true)
             webView?.configuration.userContentController.addUserScript(flag)
         }
         #endif
