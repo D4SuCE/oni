@@ -80,6 +80,11 @@ export interface PlayerState extends Prefs {
   sleep: { until: number | null; afterTrack: boolean };
 }
 
+/** A saved list repeat mode has no effect while a wave or radio plays. */
+export function repeatMode({ repeat, source }: PlayerState): Repeat {
+  return source?.kind === 'wave' ? 'off' : repeat;
+}
+
 const prefs = { ownMode: 'balanced' as OwnMode, ...loadJson<Partial<Prefs>>('player.prefs', {}) } as Prefs;
 prefs.volume ??= 0.8;
 prefs.repeat ??= 'off';
@@ -370,9 +375,10 @@ let madeReady = false;
 function readyNext() {
   madeReady = true;
   const s = get();
-  const next = s.queue[s.index + 1] ?? (s.repeat === 'all' && s.source?.kind !== 'wave' ? s.queue[0] : undefined);
+  const repeat = repeatMode(s);
+  const next = s.queue[s.index + 1] ?? (repeat === 'all' ? s.queue[0] : undefined);
   const dual = audio as unknown as { prepare?: (url: string) => void };
-  if (!next || !dual.prepare || offlineMode || offline?.has(next.id) || s.repeat === 'one') return;
+  if (!next || !dual.prepare || offlineMode || offline?.has(next.id) || repeat === 'one') return;
   const seq = loadSeq;
   streamUrl(next)
     .then((st) => {
@@ -1432,7 +1438,7 @@ audio.addEventListener('timeupdate', () => {
   // To the words, the crossing may start a minute or more before the end.
   const mix = mixing && !crossStarted && d - t <= 150 && get().index + 1 < get().queue.length ? mixPlan(end, t) : null;
   planAt = mix?.at ?? null;
-  const can = fade > 0 && !crossStarted && !audio.paused && canCrossfade() && Number.isFinite(d) && d > fade * 3 && get().repeat !== 'one' && !get().sleep.afterTrack && moreAfter();
+  const can = fade > 0 && !crossStarted && !audio.paused && canCrossfade() && Number.isFinite(d) && d > fade * 3 && repeatMode(get()) !== 'one' && !get().sleep.afterTrack && moreAfter();
   if (can && mix) {
     // On the beat: a timer for its moment; else the clock's tick is near enough.
     if (mix.sync && !mixTimer && t < mix.at && mix.at - t <= 1.5) mixTimer = setTimeout(() => startMix(mixPlan(end) ?? mix), ((mix.at - audio.currentTime) * 1000) / get().rate);
@@ -1463,7 +1469,7 @@ audio.addEventListener('ended', () => {
     set({ sleep: { until: null, afterTrack: false } });
     return;
   }
-  if (get().repeat === 'one') {
+  if (repeatMode(get()) === 'one') {
     finishCurrent(true);
     newPlay(); // the same track again is another play
     audio.currentTime = 0;

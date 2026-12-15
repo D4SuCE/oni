@@ -3,7 +3,7 @@ import { Ban, EyeOff, Heart, ListMusic, Loader2, Maximize2, Moon, MoreHorizontal
 import { useEffect, useRef, useState } from 'react';
 import type { Track } from '../api/types.ts';
 import { useT } from '../i18n.ts';
-import { cycleRepeat, next, playAt, prev, seek, setSleep, setVolume, toggle, toggleShuffle, usePlayer } from '../player/player.ts';
+import { cycleRepeat, next, playAt, prev, repeatMode, seek, setSleep, setVolume, toggle, toggleShuffle, usePlayer } from '../player/player.ts';
 import { useSourceTitle } from './SourceTitle.ts';
 import { dislike, toggleLike, useApp } from '../store.ts';
 import { cx, fmtTime } from '../ui/util.ts';
@@ -111,7 +111,7 @@ export function SeekBar({ className }: { className?: string }) {
 export function Transport({ big }: { big?: boolean }) {
   const playing = usePlayer((s) => s.playing);
   const loading = usePlayer((s) => s.loading);
-  const repeat = usePlayer((s) => s.repeat);
+  const repeat = usePlayer(repeatMode);
   const shuffle = usePlayer((s) => s.shuffle);
   const isWave = usePlayer((s) => s.source?.kind === 'wave');
   const sz = big ? 22 : 18;
