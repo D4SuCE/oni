@@ -109,6 +109,10 @@ export function capacitorTransport(): Transport {
 
     async request<T = any>(req: HttpRequest): Promise<HttpResponse<T>> {
       const url = new URL(req.url);
+      // The simulator starts with a working network but an account request that never answers.
+      if ((window as { __oniOfflineStartup?: boolean }).__oniOfflineStartup && url.pathname === '/account/status') {
+        return new Promise<HttpResponse<T>>(() => {});
+      }
       for (const [k, v] of Object.entries(req.query || {})) if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
       const headers: Record<string, string> = { ...req.headers };
       if (needsAuth(url)) {

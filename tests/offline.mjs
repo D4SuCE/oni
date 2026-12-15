@@ -1,7 +1,7 @@
 // Downloads and the offline mode, in the real app: a track downloaded from the track menu is
 // stored encrypted and plays from the file; the network lost during My Wave plays the downloads
-// until it is back; started with no network (the main process fails every request,
-// WAVE_E2E_OFFLINE=1), the app opens on Liked, kept from the last look, where the downloaded
+// until it is back; started when the account server never answers (WAVE_E2E_OFFLINE=stall),
+// the app opens on Liked, kept from the last look, where the downloaded
 // tracks play in its order, and so does a playlist; when the network is back, it goes online
 // again. Needs YANDEX_MUSIC_TOKEN like e2e.mjs.
 // Run: npm run test:e2e (runs after login.mjs)
@@ -24,10 +24,15 @@ async function launch(offline = false) {
   const app = await electron.launch({
     args: [root],
     cwd: root,
-    env: { ...process.env, WAVE_E2E: '1', WAVE_USER_DATA: userData, ...(offline ? { WAVE_E2E_OFFLINE: '1' } : {}) },
+    env: { ...process.env, WAVE_E2E: '1', WAVE_USER_DATA: userData, ...(offline ? { WAVE_E2E_OFFLINE: 'stall' } : {}) },
   });
   const page = await app.firstWindow();
-  await page.waitForSelector(offline ? '[data-testid="offline-banner"]' : '.wave-hero', { timeout: 30000 });
+  try {
+    await page.waitForSelector(offline ? '[data-testid="offline-banner"]' : '.wave-hero', { timeout: offline ? 10000 : 30000 });
+  } catch (e) {
+    await app.close();
+    throw e;
+  }
   return { app, page };
 }
 

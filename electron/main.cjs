@@ -31,8 +31,9 @@ const DEFAULT_CLIENT = 'YandexMusicAndroid/24023621';
 let mainWindow = null;
 let token = null;
 let diskToken = null;
-/** Tests only (WAVE_E2E): every request fails as with no network. WAVE_E2E_OFFLINE=1 starts that way. */
-let networkDown = TEST_MODE && process.env.WAVE_E2E_OFFLINE === '1';
+/** Tests only: '1' fails requests immediately, 'stall' leaves the account check pending. */
+const testNetwork = TEST_MODE && process.env.WAVE_E2E_OFFLINE;
+let networkDown = testNetwork === 'stall' ? 'stall' : testNetwork === '1';
 
 // ------------------------------------------------------------------ error log
 
@@ -109,8 +110,10 @@ function needsAuth(url) {
 }
 
 async function request(req) {
-  if (networkDown) throw new TypeError('fetch failed');
   const url = new URL(req.url);
+  // A connected device with a silent account server must still be able to open its downloads.
+  if (networkDown === 'stall' && url.pathname === '/account/status') return new Promise(() => {});
+  if (networkDown) throw new TypeError('fetch failed');
   for (const [k, v] of Object.entries(req.query || {})) {
     if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
   }
