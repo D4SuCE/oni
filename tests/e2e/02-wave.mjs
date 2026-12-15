@@ -57,6 +57,65 @@ await step('wave tuning panel', async () => {
   }
 });
 
+await step('My Wave advances after switching from Liked with repeat-one on', async () => {
+  const repeat = page.locator('.playerbar button[title="Повтор"]');
+  const previous = await page.evaluate(() => {
+    const w = window.__wave;
+    return { repeat: w.usePlayer.getState().repeat, prefs: w.storage.getItem('player.prefs') };
+  });
+
+  try {
+    await page.click('[data-testid="nav-liked"]');
+    await page.click('[data-testid="list-play"]');
+    await waitPlaying(0.5);
+    for (let i = 0; i < 2; i++) {
+      if (await page.evaluate(() => window.__wave.usePlayer.getState().repeat === 'one')) break;
+      await repeat.click();
+    }
+    await page.waitForFunction(() => window.__wave.usePlayer.getState().repeat === 'one');
+
+    await page.click('[data-testid="nav-home"]');
+    await page.click('[data-testid="wave-back"]');
+    await page.waitForFunction(() => {
+      const w = window.__wave;
+      const s = w.usePlayer.getState();
+      return s.source?.kind === 'wave' && !s.source.station && !s.waveBusy &&
+        s.index >= 0 && s.queue.length > s.index + 1 && !w.audio.paused && Number.isFinite(w.audio.duration);
+    }, null, { timeout: 30000 });
+
+    const first = await page.evaluate(() => {
+      const w = window.__wave;
+      w.audio.currentTime = w.audio.duration - 1.5;
+      return String(w.current().id);
+    });
+    const transition = await page.waitForFunction((id) => {
+      const w = window.__wave;
+      if (w.audio.paused || w.audio.currentTime < 0.25 || w.audio.currentTime > 10) return false;
+      return String(w.current()?.id) === id ? 'repeated' : 'advanced';
+    }, first, { timeout: 25000 });
+    if (await transition.jsonValue() !== 'advanced') throw new Error('the first My Wave track restarted at its end');
+
+    if (await repeat.isEnabled() || await repeat.evaluate((button) => button.classList.contains('on'))) {
+      throw new Error('repeat is shown as active during My Wave');
+    }
+    await page.click('[data-testid="nav-liked"]');
+    await page.click('[data-testid="list-play"]');
+    await waitPlaying(0.5);
+    if (!await repeat.evaluate((button) => !button.disabled && button.classList.contains('on')) ||
+        await page.evaluate(() => window.__wave.usePlayer.getState().repeat !== 'one')) {
+      throw new Error('the Liked list lost its repeat-one setting');
+    }
+  } finally {
+    await page.evaluate(({ repeat, prefs }) => {
+      const w = window.__wave;
+      w.usePlayer.setState({ repeat });
+      if (prefs === null) w.storage.removeItem('player.prefs');
+      else w.storage.setItem('player.prefs', prefs);
+    }, previous);
+    await page.click('[data-testid="nav-home"]');
+  }
+});
+
 await step('a Yandex-side tuning while a list plays starts the wave with it, and next works', async () => {
   // Found by the user: an activity picked in "Tune" while a track played left that track on,
   // and "next" did nothing after it.
