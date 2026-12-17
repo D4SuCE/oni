@@ -1,6 +1,184 @@
-# Сторож Яндекс Музыки — 2026-12-16 19:23
+# Сторож Яндекс Музыки — 2026-12-17 15:42
 
-- Официальное приложение: **5.131.0** (прошлое: 5.131.0)
+- Официальное приложение: **5.132.0** (прошлое: 5.131.0)
 - Тесты API на аккаунте: **проходят**
-- Отпечаток: не снимался (то же приложение)
-- Распакованное приложение: `—`
+- Отпечаток: изменились разделы: endpoints, strings
+- Распакованное приложение: `/home/runner/work/oni/oni/state/5.132.0/app`
+
+## Что изменилось
+
+### endpoints
+- + `GET account/family/invite-info/{}/`
+- + `GET albums/{}/disclaimer`
+- + `GET albums/{}/external-streaming-links`
+- + `GET albums/{}/related-content`
+- + `GET albums/{}/similar-entities`
+- + `GET albums/{}/trailer`
+- + `GET albums/{}/with-tracks`
+- + `GET artists/{}/about-artist`
+- + `GET artists/{}/also-albums`
+- + `GET artists/{}/artist-links`
+- + `GET artists/{}/blocks/artist-clips`
+- + `GET artists/{}/blocks/artist-donation`
+- + `GET artists/{}/brief-info`
+- + `GET artists/{}/concerts`
+- + `GET artists/{}/direct-albums`
+- + `GET artists/{}/disclaimer`
+- + `GET artists/{}/discography-albums`
+- + `GET artists/{}/familiar-you`
+- + `GET artists/{}/familiar-you/info`
+- + `GET artists/{}/info`
+- + `GET artists/{}/safe-direct-albums`
+- + `GET artists/{}/similar`
+- + `GET artists/{}/skeletons/{}`
+- + `GET artists/{}/track-ids`
+- + `GET artists/{}/tracks`
+- + `GET artists/{}/trailer`
+- + `GET chart/podcasts/category/{}`
+- + `GET children-landing/category/{}`
+- + `GET children-landing/editorial/album/{}`
+- + `GET children-landing/editorial/playlist/{}`
+- + `GET clips/{}/credits`
+- + `GET clips/{}/disclaimer`
+- + `GET concerts/details/{}/{}`
+- + `GET concerts/{}/info`
+- + `GET concerts/{}/skeletons/{}`
+- + `GET donation/albums/{}`
+- + `GET dynamic-pages/trigger/polling/{}`
+- + `GET feed/promotions/{}`
+- + `GET filters/{}`
+- + `GET labels/{}`
+- + `GET labels/{}/albums`
+- + `GET labels/{}/artists`
+- + `GET landing/block/{}/entities`
+- + `GET landing/skeleton/{}`
+- + `GET metatags/{}`
+- + `GET metatags/{}/albums`
+- + `GET metatags/{}/artists`
+- + `GET metatags/{}/playlists`
+- + `GET non-music/category/{}`
+- + `GET non-music/category/{}/albums`
+- + `GET non-music/editorial/album/{}`
+- + `GET non-music/editorial/playlist/{}/`
+- + `GET playlist/{}`
+- + `GET playlist/{}/similar-entities`
+- + `GET playlists/personal/{}`
+- + `GET promo/albums/{}`
+- + `GET promo/albums/{}/cpa-id`
+- + `GET recap-slides/artist/{}`
+- + `GET recap-slides/podcast/{}`
+- + `GET recap-slides/special/{}`
+- + `GET rotor/station/{}/info`
+- + `GET rotor/station/{}/stream`
+- + `GET search-playlist/{}/{}`
+- + `GET tags/{}/playlist-ids`
+- + `GET top/{}`
+- + `GET tracks/v2/tracks/{}`
+- + `GET tracks/{}/credits`
+- + `GET tracks/{}/disclaimer`
+- + `GET tracks/{}/download-info`
+- + `GET tracks/{}/full-info`
+- + `GET tracks/{}/lyrics`
+- + `GET tracks/{}/supplement`
+- + `GET tracks/{}/trailer`
+- + `GET users/{}/dislikes/artists`
+- + `GET users/{}/dislikes/tracks`
+- + `GET users/{}/likes/albums/page`
+- + `GET users/{}/likes/artists/page`
+- + `GET users/{}/likes/clips`
+- + `GET users/{}/likes/playlists`
+- + `GET users/{}/playlists/list`
+- + `GET users/{}/playlists/list/kinds`
+- + `GET users/{}/playlists/{}`
+- + `GET users/{}/playlists/{}/trailer`
+- + `GET users/{}/presaves`
+- + `GET users/{}/search-history`
+- + `GET users/{}/search-history/clear`
+- + `GET wave/rooms/{}`
+- + `GET wave/v1/shares/{}`
+- + `POST account/family/accept-invite/{}`
+- + `POST rotor/combined/session/{}/next`
+- + `POST rotor/session/{}/clone`
+- + `POST rotor/session/{}/feedback/`
+- + `POST rotor/session/{}/feedbacks/`
+- + `POST rotor/session/{}/tracks`
+- + `POST rotor/station/{}/feedback`
+- + `POST ugc/tracks/{}/change`
+- + `POST users/{}/dislikes/artists/add`
+- + `POST users/{}/dislikes/artists/{}/remove`
+- + `POST users/{}/dislikes/tracks/add`
+- + `POST users/{}/dislikes/tracks/{}/remove`
+- + `POST users/{}/likes/albums/add`
+- + `POST users/{}/likes/albums/{}/remove`
+- + `POST users/{}/likes/artists/add`
+- + `POST users/{}/likes/artists/{}/remove`
+- + `POST users/{}/likes/clips/add`
+- + `POST users/{}/likes/clips/{}/remove`
+- + `POST users/{}/likes/playlists/add`
+- + `POST users/{}/likes/playlists/{}-{}/remove`
+- + `POST users/{}/likes/tracks/add`
+- + `POST users/{}/likes/tracks/{}/remove`
+- + `POST users/{}/playlists`
+- + `POST users/{}/playlists/create`
+- + `POST users/{}/playlists/{}/change-position`
+- + `POST users/{}/playlists/{}/change-relative`
+- + `POST users/{}/playlists/{}/cover/upload`
+- + `POST users/{}/playlists/{}/delete`
+- + `POST users/{}/playlists/{}/description`
+- + `POST users/{}/playlists/{}/name`
+- + `POST users/{}/playlists/{}/visibility`
+- + `POST users/{}/presaves/add`
+- + `POST users/{}/presaves/remove`
+- + `PUT wave/rooms/{}`
+- + `PUT wave/rooms/{}/enter`
+- + `PUT wave/rooms/{}/exit`
+- − `GET account/family/invite-info/`
+- − `GET albums/`
+- − `GET artists/`
+- − `GET chart/podcasts/category/`
+- − `GET children-landing/category/`
+- − `GET children-landing/editorial/album/`
+- − `GET children-landing/editorial/playlist/`
+- − `GET clips/`
+- − `GET concerts/`
+- − `GET concerts/details/`
+- − `GET donation/albums/`
+- − `GET dynamic-pages/trigger/polling/`
+- − `GET feed/promotions/`
+- − `GET filters/`
+- − `GET labels/`
+- − `GET landing/block/`
+- − `GET landing/skeleton/`
+- − `GET metatags/`
+- − `GET non-music/category/`
+- − `GET non-music/editorial/album/`
+- − `GET non-music/editorial/playlist/`
+- − `GET playlist/`
+- − `GET playlists/personal/`
+- − `GET promo/albums/`
+- − `GET recap-slides/artist/`
+- − `GET recap-slides/podcast/`
+- − `GET recap-slides/special/`
+- − `GET rotor/station/`
+- − `GET search-playlist/`
+- − `GET tags/`
+- − `GET top/`
+- − `GET tracks/`
+- − `GET tracks/v2/tracks/`
+- − `GET users/`
+- − `GET wave/rooms/`
+- − `GET wave/v1/shares/`
+- − `POST account/family/accept-invite/`
+- − `POST rotor/combined/session/`
+- − `POST rotor/session/`
+- − `POST rotor/station/`
+- − `POST ugc/tracks/`
+- − `POST users/`
+- − `PUT wave/rooms/`
+### strings
+- − `landing/block/`
+- − `landing/skeleton/`
+- − `rotor/combined/session/`
+- − `rotor/session/`
+- − `rotor/station/`
+- − `users/`
