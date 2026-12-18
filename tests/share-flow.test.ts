@@ -407,3 +407,49 @@ test('periodic polling sees visibility changes made elsewhere and closes a re-op
     globalThis.setTimeout = timeout;
   }
 });
+
+test('a delayed consent saved offline cannot cancel an unseen revocation even with a fast clock', async (t) => {
+  await start();
+  await owner.setSharing(false);
+  t.mock.timers.enable({ apis: ['Date'], now: now + 60000 });
+  disk.readOptional = async () => { throw new Error('offline'); };
+  await owner.setSharing(true);
+  assert(kv.has('share.pending'));
+  const consent = kv.get('share.pending')!;
+  owner.stopSharing();
+  disk.readOptional = real.readOptional;
+  kv.clear();
+  t.mock.timers.setTime(now);
+  await start();
+  await owner.setSharing(false);
+  owner.stopSharing();
+  kv.clear();
+  kv.set('share.pending', consent);
+  await start();
+  assert.equal(published.size, 0);
+  assert.equal(owner.useShare.getState().on, false);
+  assert(!kv.has('share.pending'));
+});
+
+test('a failed revocation write still closes links and retries with the same marker', async () => {
+  await start();
+  const attempted: string[] = [];
+  disk.write = async (path, value) => {
+    if (path.startsWith('sharing-off-')) {
+      attempted.push(path);
+      if (attempted.length === 1) throw new Error('offline');
+    }
+    await real.write(path, value);
+  };
+  await owner.setSharing(false);
+  assert.equal(published.size, 0);
+  assert(kv.has('share.pending'));
+  assert.ok(owner.useShare.getState().error);
+  owner.stopSharing();
+  await start();
+  assert.equal(attempted.length, 2);
+  assert.equal(attempted[0], attempted[1]);
+  assert(!kv.has('share.pending'));
+  assert.equal(owner.useShare.getState().error, null);
+  assert.equal(published.size, 0);
+});

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { registerHooks } from 'node:module';
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import type { HttpRequest } from '../src/api/transport.ts';
 import { readMark, withMark } from '../src/share/mark.ts';
 import { readShared, sharedFileUrl } from '../src/share/shared.ts';
@@ -125,7 +125,7 @@ function diskService() {
 
 // Separate module instances model the two running apps, including their retry timers,
 // stored sharing preferences, pending changes, device IDs and cached Disk connection.
-const service = diskService();
+let service = diskService();
 function client(id: string, platform: string) {
   const downloads: string[] = [];
   const values = new Map([['sync.device', id], ['share.uploads', '1'], ['share.link', oldLink]]);
@@ -148,10 +148,22 @@ function client(id: string, platform: string) {
   return { storage, transport, downloads, api };
 }
 const clients = { pc: client('pc', 'electron'), phone: client('phone', 'ios') };
+const initialPlaylists = structuredClone(playlists);
+const originalApi = { ...api };
+let run = 0;
+beforeEach(() => {
+  run++;
+  service = diskService();
+  playlists.splice(0, playlists.length, ...structuredClone(initialPlaylists));
+  restored.length = 0;
+  Object.assign(api, originalApi);
+  clients.pc = client('pc', 'electron');
+  clients.phone = client('phone', 'ios');
+});
 Object.assign(globalThis, { clients, document: { addEventListener() {}, removeEventListener() {} } });
 const sources = new URL('../src/', import.meta.url).href;
 const mocks = {
-  'api/client.ts': 'export const {storage,transport,api} = globalThis.clients[new URL(import.meta.url).search.slice(1)];',
+  'api/client.ts': 'export const {storage,transport,api} = globalThis.clients[new URL(import.meta.url).searchParams.get("id")];',
   'player/player.ts': [
     'const shared = (value) => ({own:()=>value,setRemote(){},restore(){}});',
     'export const history=shared({}), playLog=shared({plays:[],tracks:{}}), recentPlays=shared([]), recsFeedback=shared({});',
@@ -173,9 +185,10 @@ registerHooks({
   },
 });
 async function device(id: keyof typeof clients) {
-  const sync = await import(sources + 'sync/index.ts?' + id);
-  const owner = await import(sources + 'share/owner.ts?' + id);
-  const backup = await import(sources + 'backup/backup.ts?' + id);
+  const key = '?id=' + id + '&run=' + run;
+  const sync = await import(sources + 'sync/index.ts' + key);
+  const owner = await import(sources + 'share/owner.ts' + key);
+  const backup = await import(sources + 'backup/backup.ts' + key);
   async function start() {
     // Wait for the actual first round. A second, manually triggered refresh could
     // conceal a startup failure that the user would see during the upgrade.
@@ -263,4 +276,162 @@ test('two 3.8.2 clients migrate the same Disk, restore both archives and honor a
   assert.equal(restored.length, 2);
   assert.deepEqual(pc.downloads, ['read:shared/private.mp3', 'read:backup/audio/private.mp3']);
   for (const data of restored) assert.ok(new TextDecoder().decode(data).endsWith('archived-private'));
+});
+
+test('delayed enable from PC after phone opted out', { timeout: 10000 }, async (t) => {
+  const pc = await device('pc');
+  const phone = await device('phone');
+  t.after(async () => { await Promise.all([pc.sync.disconnectDisk(), phone.sync.disconnectDisk()]); });
+  await pc.start();
+  await phone.start();
+  await pc.owner.setSharing(false);
+  assert.equal(service.links.size, 0);
+  // Phone still shows the previous "on". Let a new PC request reach the upload server late.
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const request = pc.transport.request;
+  pc.transport.request = async (req) => {
+    if (req.url === 'write:sharing.json' && JSON.parse(String(req.body)).on) {
+      started.resolve();
+      await finish.promise;
+    }
+    return request(req);
+  };
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 100 });
+  const working = pc.owner.setSharing(true);
+  try {
+    await Promise.race([started.promise, working.then(() => assert.fail('upload was not intercepted'))]);
+    t.mock.timers.tick(100);
+    await phone.owner.setSharing(false);
+    assert.equal(phone.owner.useShare.getState().error, null);
+    assert.equal(service.links.size, 0);
+  } finally {
+    finish.resolve();
+    await working;
+  }
+  assert.equal(pc.owner.useShare.getState().on, false);
+  await phone.owner.shareUploads();
+  assert.equal(service.links.size, 0, 'old PC request reopened the public folder');
+  assert.equal(phone.owner.useShare.getState().on, false);
+  await pc.start();
+  assert.equal(pc.owner.useShare.getState().on, false);
+  assert.equal(service.links.size, 0);
+  // Explicit consent after seeing the revocation must still work, even with clock skew.
+  t.mock.timers.setTime(Date.now() - 60000);
+  await pc.owner.setSharing(true);
+  await phone.owner.shareUploads();
+  assert.equal(phone.owner.useShare.getState().on, true);
+  assert.ok(service.links.has('published'));
+});
+
+test('a later 3.8.2 archive must not displace verified audio on the same day', { timeout: 10000 }, async (t) => {
+  const pc = await device('pc');
+  t.after(async () => pc.sync.disconnectDisk());
+  const now = Date.parse(today);
+  const { files } = service;
+  await pc.start();
+  assert.equal(await pc.backup.backUp(now), true);
+  files.set('backup/' + today + '.json', JSON.stringify({ ...legacy, at: now + 1000 }));
+  files.set('shared/private.mp3', 'tampered-private');
+  assert.equal(files.get('backup/audio/private.mp3'), 'archived-private');
+  const copy = await pc.backup.read(today);
+  api.tracks = async () => [];
+  const result = await pc.backup.restorePlaylist(copy, 4, 'restored');
+  assert.ok(!result.lost);
+  assert.equal(new TextDecoder().decode(restored[0].slice(-16)), 'archived-private');
+});
+
+test('phone finishes its backup between last catalog read and PC audio cleanup', { timeout: 10000 }, async (t) => {
+  const pc = await device('pc');
+  const phone = await device('phone');
+  t.after(async () => { await Promise.all([pc.sync.disconnectDisk(), phone.sync.disconnectDisk()]); });
+  const now = Date.parse(today);
+  const { files } = service;
+  await pc.start();
+  await phone.start();
+  await pc.sync.disk.mkdir('backup/audio');
+  const audio = 'backup/audio/private.mp3';
+  const content = 'stream:private';
+  files.set(audio, content);
+  for (let n = 1; n <= 14; n++) {
+    const at = now - n * 86400000;
+    const uploads = n === 14 ? { private: { ...legacy.uploads.private, files: [audio] } } : {};
+    files.set('backup/' + pc.backup.dayOf(at) + '.json', JSON.stringify({
+      v: 1, at, likes: [], uploads, playlists: n === 14 ? [legacy.playlists[0]] : [],
+    }));
+  }
+  files.delete('shared/private.mp3');
+  api.playlists = async () => [];
+  const folder = pc.sync.disk.folder.bind(pc.sync.disk);
+  let arrived = false;
+  pc.sync.disk.folder = async (path) => {
+    if (path === 'backup/audio' && !arrived && files.has('backup/' + today + '.pc.json')) {
+      // The song was added back on the phone after the PC took its snapshot.
+      arrived = true;
+      api.playlists = async () => [playlists[0]];
+      assert.equal(await phone.backup.backUp(now + 1), true);
+    }
+    return folder(path);
+  };
+  assert.equal(await pc.backup.backUp(now), true);
+  assert.ok(arrived, 'did not interleave the two devices');
+  assert.ok(files.has('backup/' + today + '.phone.json'));
+  const saved = await phone.backup.read(today);
+  assert.equal(files.get(saved.uploads.private.files[0]), content, 'the phone archive lost its only audio file');
+  api.tracks = async () => [];
+  const result = await phone.backup.restorePlaylist(saved, 4, 'restored');
+  assert.ok(!result.lost);
+  assert.equal(new TextDecoder().decode(restored[0].slice(-content.length)), content);
+});
+
+test('revocation survives disconnect and retries without restarting either device', { timeout: 10000 }, async (t) => {
+  const pc = await device('pc');
+  const phone = await device('phone');
+  t.after(async () => { await Promise.all([pc.sync.disconnectDisk(), phone.sync.disconnectDisk()]); });
+  await pc.start();
+  await phone.start();
+  const link = service.links.get('published')!;
+  assert.ok(await sharedFileUrl(link, 'public.mp3', service.request));
+  phone.owner.stopSharing();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  await phone.owner.startSharing(user.uid);
+  await pc.sync.disk.publish('shared');
+  phone.transport.online = false;
+  await phone.owner.setSharing(false);
+  assert.ok(phone.storage.getItem('share.pending'));
+  assert.ok(phone.owner.useShare.getState().error);
+  phone.transport.online = true;
+  t.mock.timers.tick(31000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(phone.storage.getItem('share.pending'), null);
+  assert.equal(service.links.size, 0);
+  await assert.rejects(sharedFileUrl(link, 'public.mp3', service.request), /404/);
+  await assert.rejects(sharedFileUrl(oldLink, 'private.mp3', service.request), /404/);
+  assert.equal(service.files.get('shared/private.mp3'), 'archived-private');
+  phone.owner.stopSharing();
+  t.mock.timers.reset();
+});
+
+test('a different Music user gets no previous history, remote, files or backup', { timeout: 10000 }, async (t) => {
+  const pc = await device('pc');
+  const phone = await device('phone');
+  t.after(async () => { await Promise.all([pc.sync.disconnectDisk(), phone.sync.disconnectDisk()]); });
+  await pc.start();
+  await phone.start();
+  assert.ok(await pc.backup.backUp(Date.parse(today)));
+  const before = structuredClone(service.files);
+  const old = phone.transport.request;
+  const requests = [];
+  phone.transport.request = async req => { requests.push(req.url); return old(req); };
+  const notices = [];
+  await phone.sync.startSync(23, message => notices.push(message));
+  await phone.sync.syncNow();
+  assert.equal(phone.sync.useSync.getState().connected, false);
+  assert.equal(phone.sync.useSync.getState().devices.length, 0);
+  assert.deepEqual(notices, ['wrong account']);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(service.files, before);
+  await phone.start();
+  assert.equal(phone.sync.useSync.getState().connected, true);
+  assert.equal((await phone.backup.read(today)).uploads.private.files[0], 'backup/audio/private.mp3');
 });

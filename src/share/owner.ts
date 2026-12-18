@@ -108,7 +108,13 @@ async function needsRefresh(check: () => void) {
   if (files.length !== publishedFiles.size || files.some((f) => !publishedFiles.has(f.name) || !f.size)) return true;
   return (await disk.folders(SHARED)).length > 0;
 }
-type Decision = { v: 1; uid: string; on: boolean; at: number };
+// A delayed upload can overwrite sharing.json after a different device has turned sharing off.
+// Each opt-out therefore has its own permanent marker. Consent applies only to the exact set
+// seen when the user turned sharing on, independent of delivery order and device clocks.
+type Decision = { v: 1; uid: string; on: boolean; at: number; seen?: string; revoke?: string };
+let seen = '';
+const revocations = () => 'sharing-off-' + account;
+const revision = (names: string[]) => names.sort().join('/');
 let account = '';
 let version = 0;
 let session = 0;
@@ -160,6 +166,7 @@ export function stopSharing() {
   if (soon) clearTimeout(soon);
   timer = soon = null;
   account = '';
+  seen = '';
   running = null;
   linking.clear();
   again = false;
@@ -171,7 +178,7 @@ export function stopSharing() {
 
 export function setSharing(on: boolean) {
   if (!account) return Promise.resolve();
-  const pending: Decision = { v: 1, uid: account, on, at: Date.now() };
+  const pending: Decision = { v: 1, uid: account, on, at: Date.now(), ...(on ? { seen } : { revoke: crypto.randomUUID() }) };
   storage.setItem(PENDING, JSON.stringify(pending));
   storage.setItem(ON, on ? '1' : '0');
   if (!on) storage.removeItem(MADE_LINKS);
@@ -183,7 +190,26 @@ export function setSharing(on: boolean) {
 async function remoteDecision(check: () => void) {
   const policy = decision(await disk.readOptional(POLICY));
   check();
+  const markers = await disk.folder(revocations());
+  check();
+  seen = revision(markers.map((file) => file.name));
+  if (policy?.on && (policy.seen ?? '') !== seen) return { ...policy, on: false };
   return policy;
+}
+
+async function recordRevocation(desired: Decision, check: () => void) {
+  const name = (desired.revoke ?? 'legacy') + '.json';
+  if (!/^[a-z0-9-]+\.json$/.test(name)) throw new Error('Invalid sharing decision');
+  const folder = revocations();
+  await disk.mkdir(folder);
+  check();
+  // Retrying a pending command after a disconnect reuses its own marker.
+  await disk.write(folder + '/' + name, JSON.stringify(desired));
+  check();
+  const names = (await disk.folder(folder)).map((file) => file.name);
+  check();
+  if (!names.includes(name)) throw new Error('Sharing decision not confirmed');
+  seen = revision(names);
 }
 
 async function checkPublishing(check: () => void) {
@@ -245,9 +271,11 @@ async function update(full: boolean, check: () => void) {
   }
   // 3.8.2 stored each device's switch locally. A first connection (at=0) is a default,
   // never consent to override another installation's existing opt-out.
-  const legacyOff = !was.on && remote?.on && remote.at === 0;
-  const local = pending && (!remote || pending.at >= remote.at) ? pending : legacyOff ? { ...remote, on: false } : null;
-  const desired = local ?? remote ?? { v: 1, uid: account, on: was.on, at: 0 };
+  const legacyOff: Decision | null = !was.on && remote?.on && remote.at === 0 ? { ...remote, on: false } : null;
+  const newerOff = !seen && remote && !remote.on && pending && pending.at <= remote.at;
+  const stale = pending?.on && ((pending.seen ?? '') !== seen || newerOff);
+  const local = (!stale && pending) || legacyOff;
+  const desired: Decision = local ?? remote ?? { v: 1, uid: account, on: was.on && !seen, at: 0 };
   const changed = desired.on !== was.on;
   if (changed) {
     storage.setItem(ON, desired.on ? '1' : '0');
@@ -255,6 +283,7 @@ async function update(full: boolean, check: () => void) {
   }
   if (local || !remote) {
     try {
+      if (!desired.on) await recordRevocation(desired, check);
       await disk.write(POLICY, JSON.stringify(desired), Boolean(remote));
     } catch (e) {
       check();
@@ -265,6 +294,12 @@ async function update(full: boolean, check: () => void) {
   }
   check();
   if (pending) storage.removeItem(PENDING);
+  // A second device could revoke access while our upload was in flight. Reconcile
+  // immediately, before indexing playlists, showing success or opening any link.
+  if (local?.on && (await remoteDecision(check))?.on === false) {
+    again = true;
+    return;
+  }
   const recheck = Date.now() >= checkAtTime;
   const sync = full || changed || Boolean(was.error);
   if (!desired.on) {

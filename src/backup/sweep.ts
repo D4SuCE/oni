@@ -10,6 +10,9 @@ export interface SweepDisk {
   remove(path: string): Promise<void>;
 }
 
+/** A new generation is only needed when another device may be deleting the original path. */
+export const audioId = (name: string) => /^([\w-]+)(?:\.[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})?\.mp3$/.exec(name)?.[1];
+
 /** Only clean the private pool. The legacy folders may contain the only playable copies for
  * older clients, and only the publisher knows what is needed in the public folder. */
 export async function sweepUploads(disk: SweepDisk, copies: Backup[], met: Set<string>, at: { pool: string; old?: string }) {
@@ -27,7 +30,7 @@ export async function sweepUploads(disk: SweepDisk, copies: Backup[], met: Set<s
   }
   const ids = new Set(named.values());
   for (const name of pool) {
-    const id = name.replace(/\.mp3$/, '');
-    if (/^[\w-]+\.mp3$/.test(name) && !ids.has(id) && !met.has(id)) await disk.remove(`${at.pool}/${name}`);
+    const id = audioId(name);
+    if (id && !ids.has(id) && !met.has(id)) await disk.remove(`${at.pool}/${name}`);
   }
 }

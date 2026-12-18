@@ -18,7 +18,7 @@ import { visible } from '../share/mark.ts';
 import { fileOf, isUpload, sendUpload, tracksOf } from '../share/owner.ts';
 import { fileName, LEGACY_SHARED } from '../share/shared.ts';
 import { disk, thisDevice } from '../sync/index.ts';
-import { sweepUploads } from './sweep.ts';
+import { audioId, sweepUploads } from './sweep.ts';
 
 export const FOLDER = 'backup';
 const AUDIO = `${FOLDER}/audio`;
@@ -158,8 +158,16 @@ async function stageUpload(pool: string, id: string, path: string, exists: boole
 const oldAudio = (path: string) => path.startsWith('backup/uploads/') &&
   path.split('/').every((part) => part && part !== '.' && part !== '..' && !part.includes('\\')) && /\.mp3$/i.test(path);
 
+const privateAudio = (path: string, id: string) => path.startsWith(AUDIO + '/') && audioId(path.slice(AUDIO.length + 1)) === id;
+
+// Metadata belongs to the first path. A later 3.8.2 file can contribute its old fallback
+// without superseding a private copy whose size and checksum we already know.
+function confidence(id: string, entry: BackupUpload) {
+  return entry.files[0] && privateAudio(entry.files[0], id) ? (entry.md5 ? 3 : entry.size ? 2 : 1) : 0;
+}
+
 /** Keep the old source intact, even if a copy is interrupted. Old archives still refer to it. */
-export async function keepUploads(met: Track[], before: Backup['uploads'] = {}, pool = AUDIO, check = sessionCheck()): Promise<Record<string, BackupUpload>> {
+export async function keepUploads(met: Track[], before: Backup['uploads'] = {}, pool = AUDIO, check = sessionCheck(), retiring = new Set<string>()): Promise<Record<string, BackupUpload>> {
   const out: Record<string, BackupUpload> = {};
   if (!met.length) return out;
   check();
@@ -174,10 +182,14 @@ export async function keepUploads(met: Track[], before: Backup['uploads'] = {}, 
     if (!/^[\w-]+$/.test(id) || id === '__proto__') throw new Error('Invalid upload id');
     if (Object.hasOwn(out, id)) continue;
     const name = fileOf(t);
-    const path = `${pool}/${name}`;
     const previous = before[id];
+    const prior = previous?.files[0];
+    const preferred = pool === AUDIO && prior && privateAudio(prior, id) ? prior : `${pool}/${name}`;
+    // A cleaner may already have passed its last check, or may have crashed with
+    // a delete still in flight. Never reuse that path, even if the file is there.
+    const path = retiring.has(preferred) ? `${pool}/${id}.${crypto.randomUUID()}.mp3` : preferred;
     let expected: AudioInfo | undefined;
-    const existing = there.get(name);
+    const existing = there.get(path.slice(pool.length + 1));
     if (existing) verifyAudio(existing);
     if (existing && previous?.files[0] === path) {
       verifyAudio(existing, previous);
@@ -188,13 +200,14 @@ export async function keepUploads(met: Track[], before: Backup['uploads'] = {}, 
       const sources = new Set(previous?.files);
       if (pool === AUDIO && previous) sources.add(`${LEGACY_SHARED}/${name}`);
       for (const from of sources) {
-        if (from === path || (pool === AUDIO && from !== `${LEGACY_SHARED}/${name}` && !oldAudio(from))) continue;
+        if (from === path || (pool === AUDIO && from !== `${LEGACY_SHARED}/${name}` && !oldAudio(from) && !privateAudio(from, id))) continue;
         const dir = from.slice(0, from.lastIndexOf('/'));
         check();
         if (!old.has(dir)) old.set(dir, await audioFiles(dir));
         check();
         const file = old.get(dir)!.get(from.slice(dir.length + 1));
         if (!usable(file)) continue;
+        if (previous?.md5 || previous?.size) verifyAudio(file, previous);
         // A conflict or timeout cannot authorize a second write over someone else's file.
         if (!existing) await copyAudio(from, path, file, check);
         expected = file;
@@ -214,7 +227,7 @@ export async function keepUploads(met: Track[], before: Backup['uploads'] = {}, 
   // One listing verifies the whole set, including files copied from older archives.
   const final = await audioFiles(pool);
   check();
-  for (const [id, info] of Object.entries(out)) verifyAudio(final.get(`${id}.mp3`), info);
+  for (const info of Object.values(out)) verifyAudio(final.get(info.files[0].slice(pool.length + 1)), info);
   return out;
 }
 
@@ -254,6 +267,36 @@ async function catalog() {
   return dates;
 }
 
+// Disk has no transaction combining the JSON snapshot and the audio it references.
+// Announce a write before selecting MP3s, a cleanup before its final catalog read.
+// Whichever arrives second sees the other: either skip deletion or use a fresh path.
+// Markers are unique per operation. Never expire a different device's marker on a
+// timer: it can still have an outstanding request, even after a long interruption.
+async function announce(kind: 'writing' | 'removing', items: Set<string>, check: () => void) {
+  const name = `${kind}-${crypto.randomUUID()}.pending`;
+  const path = `${FOLDER}/${name}`;
+  const body = JSON.stringify([...items]);
+  check();
+  await disk.write(path, body, false);
+  check();
+  const files = await disk.folder(FOLDER);
+  check();
+  if (!files.some((f) => f.name === name) || await disk.read(path) !== body) throw new Error('Backup marker not confirmed');
+  const opposite = kind === 'writing' ? 'removing-' : 'writing-';
+  const other = new Set<string>();
+  for (const f of files) {
+    if (!f.name.startsWith(opposite) || !/^[\w-]+\.pending$/.test(f.name)) continue;
+    check();
+    const raw = await disk.readOptional(`${FOLDER}/${f.name}`);
+    if (raw === null) continue; // already finished, before we read the catalog or select audio
+    const entries = JSON.parse(raw);
+    if (!Array.isArray(entries) || !entries.every((item) => typeof item === 'string')) throw new Error('Invalid backup marker');
+    for (const item of entries) other.add(item);
+  }
+  check();
+  return { other, finish: async () => { check(); await disk.remove(path); } };
+}
+
 async function writeDay(now: number, check: () => void) {
   const day = dayOf(now);
   // 3.8.2 stored only the date. Its success cannot stand in for today's private archive.
@@ -270,14 +313,24 @@ async function writeDay(now: number, check: () => void) {
   if (dates.get(day)?.includes(name)) return false;
   const { backup, uploads } = await take(now, check);
   check();
-  backup.uploads = await keepUploads(uploads, last?.uploads, AUDIO, check);
+  const writing = uploads.length ? await announce('writing', new Set(uploads.map((t) => String(t.id))), check) : null;
+  let committing = false;
+  try {
+    backup.uploads = await keepUploads(uploads, last?.uploads, AUDIO, check, writing?.other);
+    check();
+    committing = true;
+    await disk.write(`${FOLDER}/${name}`, JSON.stringify(backup), false);
+    check();
+    // Do not prune anything unless this device can read back what it just wrote.
+    const verified = await readFiles([name]);
+    check();
+    if (JSON.stringify(verified) !== JSON.stringify(backup)) throw new Error('Backup verification failed');
+    committing = false;
+  } finally {
+    // An ambiguous write could still complete on the server. Keep its references pinned.
+    if (!committing) await writing?.finish();
+  }
   check();
-  await disk.write(`${FOLDER}/${name}`, JSON.stringify(backup), false);
-  check();
-  // Do not prune anything unless this device can read back what it just wrote.
-  const verified = await readFiles([name]);
-  check();
-  if (JSON.stringify(verified) !== JSON.stringify(backup)) throw new Error('Backup verification failed');
   const old = days.filter((d) => d !== day).slice(KEEP - 1).filter((d) => d < day);
   // Read every affected archive before pruning anything. A corrupt older file may
   // be the only reference to an upload; preserve it and do not claim success.
@@ -291,7 +344,9 @@ async function writeDay(now: number, check: () => void) {
         const copy = await readFiles([file]);
         if (old.includes(d)) {
           prune.push(file);
-          for (const id of Object.keys(copy.uploads ?? {})) expired.add(id);
+          for (const [id, info] of Object.entries(copy.uploads ?? {})) {
+            for (const path of info.files) if (privateAudio(path, id)) expired.add(path.slice(AUDIO.length + 1));
+          }
         } else kept.push(copy);
       }
     }
@@ -301,23 +356,34 @@ async function writeDay(now: number, check: () => void) {
     await disk.remove(`${FOLDER}/${file}`);
   }
   if (expired.size) {
-    // The phone may have written a new day while the desktop copied music. Include
-    // any arrivals before considering an expired archive's audio unreferenced.
-    check();
-    const known = new Set([name, ...[...dates.values()].flat()]);
-    const current = await catalog();
-    for (const names of current.values()) {
-      for (const file of names) {
-        check();
-        if (!known.has(file)) kept.push(await readFiles([file]));
-      }
-    }
+    const targets = new Set<string>();
     check();
     await sweepUploads({
-      folder: async (path) => (await disk.folder(path)).filter((f) => expired.has(f.name.replace(/\.mp3$/, ''))),
+      folder: async (path) => (await disk.folder(path)).filter((f) => expired.has(f.name)),
       folders: async () => [],
-      remove: async (path) => { check(); await disk.remove(path); },
+      remove: async (path) => { targets.add(path); },
     }, kept, new Set(uploads.map((t) => String(t.id))), { pool: AUDIO });
+    if (targets.size) {
+      const removing = await announce('removing', targets, check);
+      // A writer either still has a pending marker or committed its day by now.
+      const known = new Set([name, ...days.filter((d) => !old.includes(d)).flatMap((d) => dates.get(d)!)]);
+      const current = await catalog();
+      for (const names of current.values()) {
+        for (const file of names) {
+          if (known.has(file)) continue;
+          check();
+          for (const id of Object.keys((await readFiles([file])).uploads ?? {})) removing.other.add(id);
+        }
+      }
+      for (const path of targets) {
+        const id = audioId(path.slice(AUDIO.length + 1));
+        if (!id || removing.other.has(id)) continue;
+        check();
+        await disk.remove(path);
+      }
+      // A delayed DELETE must never affect a writer that started after a timeout.
+      await removing.finish();
+    }
   }
   check();
   storage.setItem(DONE, name);
@@ -356,8 +422,10 @@ async function readFiles(files: string[]) {
     Object.assign(merged.downloads!, copy.downloads);
     // A same-day private copy and its 3.8.2 source can both be needed for recovery.
     for (const [id, upload] of Object.entries(copy.uploads ?? {})) {
-      const paths = merged.uploads![id]?.files ?? [];
-      merged.uploads![id] = { ...upload, files: [...new Set([...upload.files, ...paths])] };
+      const prior = merged.uploads![id];
+      const best = prior && confidence(id, prior) > confidence(id, upload) ? prior : upload;
+      const paths = new Set([...best.files, ...upload.files, ...(prior?.files ?? [])]);
+      merged.uploads![id] = { ...best, title: upload.title, artists: upload.artists, files: [...paths] };
     }
   }
   return merged;
@@ -395,7 +463,7 @@ export async function restorePlaylist(b: Backup, kind: number | string, title: s
     check();
   }
   let lost = 0;
-  let privateFiles: Awaited<ReturnType<typeof audioFiles>> | undefined;
+  const archiveFiles = new Map<string, Awaited<ReturnType<typeof audioFiles>>>();
   for (const x of gone) {
     const u = b.uploads![x.id];
     try {
@@ -406,15 +474,18 @@ export async function restorePlaylist(b: Backup, kind: number | string, title: s
       const current = `${AUDIO}/${x.id}.mp3`;
       const legacy = `${LEGACY_SHARED}/${x.id}.mp3`;
       for (const f of new Set([...u.files, current, legacy])) {
-        if (f !== current && f !== legacy && !oldAudio(f)) continue;
-        if (f === current && f === u.files[0] && u.md5) {
-          privateFiles ??= await audioFiles(AUDIO).catch(() => new Map());
+        const archived = privateAudio(f, x.id);
+        if (!archived && f !== legacy && !oldAudio(f)) continue;
+        // A missing private MP3 does not make an unchecked fallback trustworthy.
+        if (u.md5) {
+          const dir = f.slice(0, f.lastIndexOf('/'));
+          if (!archiveFiles.has(dir)) archiveFiles.set(dir, await audioFiles(dir).catch(() => new Map()));
           check();
-          if (privateFiles.get(`${x.id}.mp3`)?.md5 !== u.md5) continue;
+          if (archiveFiles.get(dir)!.get(f.slice(dir.length + 1))?.md5 !== u.md5) continue;
         }
         const bytes = await disk.readBytes(f).catch(() => null);
         check();
-        if (!bytes?.byteLength || (f === u.files[0] && u.size !== undefined && bytes.byteLength !== u.size)) continue;
+        if (!bytes?.byteLength || (u.size !== undefined && bytes.byteLength !== u.size)) continue;
         data = bytes;
         break;
       }

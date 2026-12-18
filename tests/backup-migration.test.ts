@@ -31,6 +31,7 @@ const read = async (path: string) => {
 };
 const disk = {
   read,
+  readOptional: async (path: string) => files.get(path) ?? null,
   readBytes: async (path: string) => new TextEncoder().encode(await read(path)).buffer,
   mkdir: async () => {},
   folder: async (path: string) => [...files.entries()].flatMap(([key, data]) => {
@@ -285,6 +286,108 @@ test('cleanup respects a newer archive written during this device’s backup', a
   await backup.backUp(now);
   assert.equal(await read(file), 'kept on phone');
   assert.equal(await read(recent), saving);
+});
+
+test('a later 3.8.2 snapshot preserves the verified private MP3 and its fingerprint when merging a day', async () => {
+  const saved = copy(audio);
+  Object.assign(saved.uploads!.song, { size: 9, md5: 'hash-old audio' });
+  files.set(daily, JSON.stringify(saved));
+  files.set('backup/' + day + '.json', JSON.stringify({ ...copy(), at: now + 100 }));
+  files.set(audio, 'old audio');
+  files.set(legacy, 'bad audio');
+  const merged = await backup.read(day);
+  assert.equal(merged.at, now + 100);
+  assert.deepEqual(merged.uploads!.song.files, [audio, legacy]);
+  assert.equal(merged.uploads!.song.md5, 'hash-old audio');
+  assert.equal(merged.uploads!.song.size, 9);
+  await backup.restorePlaylist(merged, 4, 'Restored');
+  assert.equal(new TextDecoder().decode(restored[0].slice(-9)), 'old audio');
+  assert.equal(await backup.backUp(now + 86400000), true);
+  assert.equal((await backup.read('2026-12-19')).uploads!.song.md5, 'hash-old audio');
+});
+
+test('a day committed during the scan of expired MP3s pins its files', async () => {
+  fullHistory();
+  const file = 'backup/audio/other.mp3';
+  const recent = 'backup/' + day + '.phone.json';
+  const saving = JSON.stringify({ ...copy(), uploads: { other: { title: 'Other', artists: [], files: [file] } } });
+  files.set('backup/2026-12-04.json', saving);
+  files.set(file, 'kept on phone');
+  disk.folder = async (path) => {
+    const snapshot = await realDisk.folder(path);
+    if (path === 'backup/audio' && files.has(daily)) files.set(recent, saving);
+    return snapshot;
+  };
+  await backup.backUp(now);
+  assert.equal(await read(recent), saving);
+  assert.equal(await read(file), 'kept on phone');
+});
+
+function expiredSongs(...ids: string[]) {
+  fullHistory();
+  const uploads = Object.fromEntries(ids.map((id) => {
+    const path = 'backup/audio/' + id + '.mp3';
+    files.set(path, 'old ' + id);
+    return [id, { title: id, artists: [], files: [path] }];
+  }));
+  files.set('backup/2026-12-04.json', JSON.stringify({ ...copy(), uploads }));
+}
+
+test('if a delete times out after the last check, new days use a different permanent MP3', async () => {
+  expiredSongs('other');
+  const path = 'backup/audio/other.mp3';
+  disk.remove = async (target) => {
+    if (target === path) throw new Error('timeout during deletion');
+    await realDisk.remove(target);
+  };
+  await assert.rejects(backup.backUp(now), /timeout during deletion/);
+  assert(!kv.has('backup.day'));
+  const delayed = [...files.keys()].find((key) => key.startsWith('backup/removing-'))!;
+  assert.deepEqual(JSON.parse(await read(delayed)), [path]);
+  disk.remove = realDisk.remove;
+  api.playlist = async () => ({ uid: 1, kind: 4, trackCount: 1, tracks: [{ id: 'other', track: { ...song, id: 'other' } }] });
+  assert.equal(await backup.backUp(now + 86400000), true);
+  const saved = await backup.read('2026-12-19');
+  const fresh = saved.uploads!.other.files[0];
+  assert.notEqual(fresh, path);
+  assert.equal(await read(fresh), 'live audio');
+  await disk.remove(path); // The earlier DELETE finally completes.
+  assert.equal((await backup.restorePlaylist(saved, 4, 'Restored')).lost, undefined);
+  assert.equal(new TextDecoder().decode(restored[0].slice(-10)), 'live audio');
+  assert.equal(await backup.backUp(now + 2 * 86400000), true);
+  assert.equal((await backup.read('2026-12-20')).uploads!.other.files[0], fresh);
+  assert(files.has(delayed), 'do not expire a marker owned by a different operation');
+});
+
+test('a concurrent or interrupted writer protects only its own MP3s before committing the day', async () => {
+  expiredSongs('pending', 'unused');
+  const marker = 'backup/writing-' + crypto.randomUUID() + '.pending';
+  files.set(marker, JSON.stringify(['pending']));
+  assert.equal(await backup.backUp(now), true);
+  assert.equal(await read('backup/audio/pending.mp3'), 'old pending');
+  assert(!files.has('backup/audio/unused.mp3'));
+  assert.deepEqual([...files.keys()].filter((key) => key.endsWith('.pending')), [marker]);
+});
+
+test('an unreadable writer marker blocks deletion and the completion flag', async () => {
+  expiredSongs('pending');
+  files.set('backup/writing-' + crypto.randomUUID() + '.pending', '{');
+  await assert.rejects(backup.backUp(now));
+  assert.equal(await read('backup/audio/pending.mp3'), 'old pending');
+  assert(!kv.has('backup.day'));
+});
+
+test('a missing verified file does not silently allow a same-size damaged fallback', async (t) => {
+  const warning = t.mock.method(console, 'warn', () => {});
+  const saved = copy(audio);
+  Object.assign(saved.uploads!.song, { size: 9, md5: 'hash-old audio' });
+  files.set(daily, JSON.stringify(saved));
+  files.set('backup/' + day + '.json', JSON.stringify({ ...copy(), at: now + 100 }));
+  files.set(legacy, 'bad audio');
+  const result = await backup.restorePlaylist(await backup.read(day), 4, 'Restored');
+  assert.equal(result.lost, 1);
+  assert.equal(restored.length, 0);
+  assert.equal(warning.mock.callCount(), 1);
 });
 
 test('disconnecting while waiting for a Music retry never submits the upload again', async () => {
