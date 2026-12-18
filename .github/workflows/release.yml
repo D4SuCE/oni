@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: oni-release
 
 jobs:
   windows:

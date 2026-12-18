@@ -30,7 +30,7 @@ import { artistNames } from '../api/yandex.ts';
 import { api } from '../api/client.ts';
 import type { Track } from '../api/types.ts';
 import { connectDisk, disconnectDisk, syncNow, useSync } from '../sync/index.ts';
-import { setSharing, shareUploads, useShare } from '../share/owner.ts';
+import { SharePanel } from '../components/SharePanel.tsx';
 
 export function SettingsView() {
   const account = useApp((s) => s.account);
@@ -391,7 +391,20 @@ function SyncPanel() {
   const y = t.sync;
   const lang = useLang((s) => s.lang);
   const { connected, busy, at, devices, expired } = useSync();
-  if (connected === null) return null;
+  const online = useApp((s) => s.onlineStarted);
+  if (!online) return null;
+  const disconnect = async () => {
+    if (await confirmDialog(y.disconnectTitle, y.disconnectMessage, y.disconnect)) await disconnectDisk();
+  };
+  if (connected === null) return (
+    <div className="panel glass" data-testid="sync-panel">
+      <h3>{y.title}</h3>
+      <div className="settings-row">
+        <div data-testid="sync-status">{t.settings.diskChecking}</div>
+        <button className="btn ghost" onClick={disconnect} data-testid="sync-disconnect">{y.disconnect}</button>
+      </div>
+    </div>
+  );
   const when = (ms: number) => new Date(ms).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const status = !connected ? (expired ? y.expired : y.off) : busy ? y.busy : at ? y.on(when(at)) : y.connected;
   return (
@@ -415,16 +428,14 @@ function SyncPanel() {
               </button>
               <button
                 className="btn ghost"
-                onClick={async () => {
-                  if (await confirmDialog(y.disconnectTitle, y.disconnectMessage, y.disconnect)) await disconnectDisk();
-                }}
+                onClick={disconnect}
                 data-testid="sync-disconnect"
               >
                 <LogOut size={16} /> {y.disconnect}
               </button>
             </>
           ) : (
-            <button className="btn primary" onClick={async () => !(await connectDisk()) && toast(y.failed)} data-testid="sync-connect">
+            <button className="btn primary" onClick={async () => (await connectDisk()) === false && toast(y.failed)} data-testid="sync-connect">
               <Cloud size={16} /> {y.connect}
             </button>
           )}
@@ -442,34 +453,6 @@ function SyncPanel() {
         </div>
       )}
       <SharePanel connected={Boolean(connected)} />
-    </div>
-  );
-}
-
-/** Sharing one's own uploads with friends (src/share), the desktop: under the Disk it goes to. */
-function SharePanel({ connected }: { connected: boolean }) {
-  const t = useT();
-  const s = t.shared;
-  const { on, busy, done, total, at, tracks, playlists, error } = useShare();
-  return (
-    <div className="settings-row" data-testid="share-panel">
-      <label className="toggle-row">
-        <div>
-          <div>{s.setting}</div>
-          <div className="hint">{s.settingHint}</div>
-          {on && (
-            <div className="hint" data-testid="share-status">
-              {!connected ? s.needsDisk : busy ? s.syncing(done, total) : error ? s.failed(error) : at ? s.status(tracks, playlists) : ''}
-            </div>
-          )}
-        </div>
-        <input type="checkbox" className="switch" checked={on} disabled={!connected} onChange={(e) => setSharing(e.target.checked)} data-testid="share-toggle" />
-      </label>
-      {on && connected && (
-        <button className="btn ghost small" onClick={() => void shareUploads()} disabled={busy}>
-          <RefreshCw size={14} className={cx(busy && 'spin')} /> {s.refresh}
-        </button>
-      )}
     </div>
   );
 }

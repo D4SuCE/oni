@@ -25,6 +25,7 @@ import { useListSearch } from '../components/ListSearch.tsx';
 import { savedPlaylist } from '../player/offlineLists.ts';
 import { loadOrKept, useKeepForOffline } from '../ui/offline.ts';
 import { useListTracks } from '../ui/listLoader.ts';
+import { canEditPlaylist } from '../ui/listState.ts';
 import { moved } from '../ui/dragSort.ts';
 import { Loader2 } from 'lucide-react';
 
@@ -51,11 +52,12 @@ export function PlaylistView({ uid, kind }: { uid: number | string; kind: number
   const search = useListSearch();
   /** The iPhone's "Move" mode (from "…"). */
   const [reordering, setReordering] = useState(false);
-  const { tracks: yandexTracks, total: listTotal, complete: listComplete } = useListTracks(pl);
+  const editing = useRef(false);
   // A friend's playlist: Yandex gives it without their uploads, these come from their Disk (src/share).
   const { place: withFriendUploads, waiting: friendWaiting } = useFriendUploads(pl, Boolean(pl && isOwn(pl)) || offlineNow);
+  const { tracks: yandexTracks, total: listTotal, complete: listComplete, error: loadError, retry, missing } = useListTracks(pl, withFriendUploads);
   const loadedTracks = useMemo(() => withFriendUploads(yandexTracks), [withFriendUploads, yandexTracks]);
-  const complete = listComplete && !friendWaiting;
+  const complete = listComplete && !friendWaiting && !missing;
   // Tracks moved by the user show in their new order at once, while Yandex is told (reset with
   // every load of the playlist, which then has that order itself).
   const [movedTracks, setMovedTracks] = useState<{ pl: typeof pl; tracks: Track[] } | null>(null);
@@ -72,6 +74,7 @@ export function PlaylistView({ uid, kind }: { uid: number | string; kind: number
   if (error || !pl) return <ErrorBox error={error} onRetry={reload} />;
   const tracks = listTracks;
   const own = isOwn(pl);
+  const editable = own && complete && !offlineNow && !loading;
   const from = { playlist: `${pl.uid}:${pl.kind}` };
   const saved = likedPlaylists.some((p) => samePlaylist(p, pl));
   const total = tracks.reduce((s, t) => s + (t.durationMs || 0), 0);
@@ -83,31 +86,40 @@ export function PlaylistView({ uid, kind }: { uid: number | string; kind: number
     if (visibility) setAccess({ pl, visibility });
   };
 
-  // Own playlists, whole: a track dragged to another place (held mouse button; "Move" on the iPhone).
-  const move = async (from: number, to: number) => {
-    setMovedTracks({ pl, tracks: moved(tracks, from, to) });
+  // Never send a position from the displayed revision against another revision. Yandex
+  // checks that same revision once more when it applies the change.
+  const edit = async (index: number, to?: number) => {
+    if (editing.current) return;
+    editing.current = true;
+    if (to !== undefined) setMovedTracks({ pl, tracks: moved(tracks, index, to) });
     try {
       const fresh = await api.playlist(pl.uid, pl.kind, false);
-      if (String(fresh.tracks?.[from]?.id) !== String(tracks[from]?.id)) throw new Error('the playlist changed meanwhile');
-      await api.moveInPlaylist(fresh, from, to);
+      if (!canEditPlaylist(pl, tracks, fresh, index, to ?? index)) {
+        toast(t.playlist.changed);
+        setMovedTracks(null);
+        reload();
+        return;
+      }
+      if (to === undefined) {
+        await api.removeFromPlaylist(fresh, index);
+        reload();
+      } else {
+        const updated = await api.moveInPlaylist(fresh, index, to);
+        // Keep the new order and revision together for the next drag.
+        if (updated?.revision != null) {
+          const order = moved(tracks, index, to);
+          setData({ ...pl, revision: updated.revision, visibility: closed ? 'private' : 'public',
+            tracks: moved(fresh.tracks!, index, to).map((item, i) => ({ ...item, track: order[i] })) });
+        } else reload();
+      }
       refreshPlaylists();
       shareSoon();
     } catch (e) {
-      toast(t.playlist.moveFailed(errorText(e)));
+      toast(to === undefined ? t.playlist.removeFailed(errorText(e)) : t.playlist.moveFailed(errorText(e)));
       setMovedTracks(null);
       reload();
-    }
-  };
-
-  const remove = async (index: number) => {
-    try {
-      const fresh = await api.playlist(pl.uid, pl.kind);
-      await api.removeFromPlaylist(fresh, index);
-      reload();
-      refreshPlaylists();
-      shareSoon();
-    } catch (e) {
-      toast(t.playlist.removeFailed(errorText(e)));
+    } finally {
+      editing.current = false;
     }
   };
 
@@ -160,7 +172,7 @@ export function PlaylistView({ uid, kind }: { uid: number | string; kind: number
     ...(own
       ? [
           ...(canClose ? [{ label: t.playlist.private, icon: <Lock size={15} />, on: closed, onClick: togglePrivate }] : []),
-          ...(complete && tracks.length > 1 && !search.query ? [{ label: t.menu.reorder, icon: <ArrowUpDown size={15} />, onClick: () => setReordering(true) }] : []),
+          ...(editable && tracks.length > 1 && !search.query ? [{ label: t.menu.reorder, icon: <ArrowUpDown size={15} />, onClick: () => setReordering(true) }] : []),
           ...(transport.canUpload ? [{ label: t.playlist.upload, icon: <Upload size={15} />, onClick: () => fileInput.current?.click() }] : []),
           { label: t.playlist.rename, icon: <Pencil size={15} />, onClick: rename },
           { label: t.playlist.delete, icon: <Trash2 size={15} />, danger: true, onClick: destroy },
@@ -253,15 +265,17 @@ export function PlaylistView({ uid, kind }: { uid: number | string; kind: number
           tracks={tracks}
           filter={search.query}
           onPlay={(i) => playTracks(tracks, i, pl.title, from)}
-          onRemove={own ? remove : undefined}
-          onMove={own && complete ? move : undefined}
+          onRemove={editable ? edit : undefined}
+          onMove={editable ? edit : undefined}
           reordering={reordering}
           onReorderDone={() => setReordering(false)}
         />
       ) : complete ? (
         <div className="empty-hint">{own ? t.playlist.emptyOwn : t.playlist.empty}</div>
       ) : null}
-      {!complete && (
+      {loadError || missing ? (
+        <ErrorBox error={loadError || t.playlist.missing} onRetry={retry} />
+      ) : !complete && (
         <div className="list-loading" data-testid="list-loading">
           <Loader2 size={16} className="spin" /> {listComplete ? t.shared.looking : t.playlist.loadingMore(yandexTracks.length, listTotal)}
         </div>

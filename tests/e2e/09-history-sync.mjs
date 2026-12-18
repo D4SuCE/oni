@@ -1,6 +1,18 @@
 // e2e: history sync (part of tests/e2e.mjs; run the whole with npm run test:e2e).
 import { page, step, shot, player, waitPlaying } from './harness.mjs';
 
+async function waitForControl(phoneId) {
+  // The same badge also says "Controlled from iPhone". Wait for this specific
+  // target, even if a previous phone was controlling us on the preceding poll.
+  const connected = () => page.evaluate((id) => window.__wave.sync.elsewhere.useElsewhere.getState().controlling?.id === id, phoneId);
+  for (let i = 0; i < 8 && !(await connected()); i++) {
+    await page.evaluate(() => window.__wave.sync.elsewhere.look(true));
+    await page.waitForTimeout(i ? 1000 : 300);
+  }
+  if (!(await connected())) throw new Error('not controlling the target phone');
+  await page.locator('[data-testid="playing-on"]').first().waitFor({ timeout: 5000 });
+}
+
 await step('a track is in History after 5 s while it still plays, not only once the next one starts', async () => {
   // Found by the user: a track heard almost to its end, then Oni closed, never reached History.
   await page.click('[data-testid="next"]');
@@ -41,10 +53,9 @@ await step('history: this app and all devices', async () => {
 });
 
 await step("shared history: another device's plays come from Oni's folder on Yandex Disk, and this one's go up (all removed again)", async () => {
-  // Needs YANDEX_DISK_TOKEN (the app-folder token, a development build reads it like the music token).
+  // Needs ONI_TEST_DISK_TOKEN (the app-folder token, a development build reads it like the music token).
   if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) {
-    console.log('       skipped: no YANDEX_DISK_TOKEN');
-    return;
+    return { skip: 'no ONI_TEST_DISK_TOKEN' };
   }
   const phone = `device-e2e${Date.now()}.json`;
   const own = await page.evaluate(() => window.__wave.sync.deviceSync.fileName);
@@ -94,8 +105,7 @@ await step("shared history: another device's plays come from Oni's folder on Yan
 await step('another device in the player: its paused track taken up at its second; its playing one shown with the time going, Next and the volume pressed there; "Disconnect" brings back what was here; its presses and volume done here (all removed again)', async () => {
   // The user, 24.10.2026: "continue on another device" and the remote, through Oni's folder on Disk.
   if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) {
-    console.log('       skipped: no YANDEX_DISK_TOKEN');
-    return;
+    return { skip: 'no ONI_TEST_DISK_TOKEN' };
   }
   const phoneId = `e2ephone${Date.now()}`;
   const ownId = await page.evaluate(() => window.__wave.sync.deviceSync.device.id);
@@ -130,11 +140,7 @@ await step('another device in the player: its paused track taken up at its secon
     // 2. Playing there: this one is its remote — its track, "Playing on iPhone", the time going on.
     await write(names[0], phone({ playing: true, position: 60, changed: Date.now() + 2000 }));
     // Disk lists a file just written a little late at times (a full run, 25.10.2026): looked at again, as Oni does.
-    for (let i = 0; i < 8 && !(await page.locator('[data-testid="playing-on"]').count()); i++) {
-      await page.evaluate(() => window.__wave.sync.elsewhere.look(true));
-      await page.waitForTimeout(i ? 1000 : 300);
-    }
-    await page.locator('[data-testid="playing-on"]').first().waitFor({ timeout: 5000 });
+    await waitForControl(phoneId);
     const on = await page.locator('[data-testid="playing-on"]').first().innerText();
     if (!/iPhone/.test(on)) throw new Error(`playing on: "${on}"`);
     const p1 = await page.evaluate(() => window.__wave.usePlayer.getState().position);
@@ -206,8 +212,7 @@ await step('another device in the player: its paused track taken up at its secon
 await step('the full remote: what a remote starts (a list, «Своя волна», a My Wave pick) goes to the device it controls and plays there, not here; a list sent by its keys and «Своя волна» from a phone play here (all removed again)', async () => {
   // The user, 25.10.2026: "connected from the phone to the PC, I want to do everything there".
   if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) {
-    console.log('       skipped: no YANDEX_DISK_TOKEN');
-    return;
+    return { skip: 'no ONI_TEST_DISK_TOKEN' };
   }
   const phoneId = `e2efull${Date.now()}`;
   const ownId = await page.evaluate(() => window.__wave.sync.deviceSync.device.id);
@@ -240,11 +245,7 @@ await step('the full remote: what a remote starts (a list, «Своя волна
       v: 1, device: { id: phoneId, platform: 'ios' }, queue: chart, index: 0, offset: 0, title: 'e2e phone', playing: true, position: 30,
       duration: (chart[0].durationMs || 180000) / 1000, shuffle: false, repeat: 'off', at: Date.now(), changed: Date.now() + 5000, test: true,
     });
-    for (let i = 0; i < 8 && !(await page.locator('[data-testid="playing-on"]').count()); i++) {
-      await page.evaluate(() => window.__wave.sync.elsewhere.look(true));
-      await page.waitForTimeout(i ? 1000 : 300);
-    }
-    await page.locator('[data-testid="playing-on"]').first().waitFor({ timeout: 5000 });
+    await waitForControl(phoneId);
 
     // 1. This one is the remote: a list started here goes there, with its tracks; nothing plays here.
     await page.evaluate((list) => window.__wave.playTracks(list, 1, 'e2e remote list'), chart.slice(0, 3));
@@ -273,7 +274,11 @@ await step('the full remote: what a remote starts (a list, «Своя волна
     if (here.n !== 4 || here.id !== String(chart[2].id)) throw new Error(`the phone's list here: ${JSON.stringify(here)}`);
     await waitPlaying(0.5);
     await write(names[2], { v: 1, from: { id: phoneId, platform: 'ios' }, at: Date.now(), commands: [{ id: `${phoneId}.2`, at: Date.now(), fn: 'playOwnWave', args: [] }] });
-    await lookUntil(() => window.__wave.usePlayer.getState().source?.station?.seed === 'oni:own');
+    // The old audio can keep playing while the station has no track yet.
+    await lookUntil(() => {
+      const state = window.__wave.usePlayer.getState();
+      return state.source?.station?.seed === 'oni:own' && Boolean(state.queue[state.index]) && !state.loading;
+    });
     await waitPlaying(0.5, 60000);
   } finally {
     await page.evaluate(() => window.__wave.audio.pause());
@@ -286,8 +291,7 @@ await step('who controls whom: a phone that is this one\'s remote is never made 
   // The user, 25.10.2026: Pause from the phone did nothing until Oni was opened again (each device was
   // the other's remote), and leaving the remote on the phone paused the PC and played on the phone.
   if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) {
-    console.log('       skipped: no YANDEX_DISK_TOKEN');
-    return;
+    return { skip: 'no ONI_TEST_DISK_TOKEN' };
   }
   const phoneId = `e2ephone${Date.now()}`;
   const ownId = await page.evaluate(() => window.__wave.sync.deviceSync.device.id);
@@ -362,8 +366,7 @@ await step('who controls whom: a phone that is this one\'s remote is never made 
 await step('the home network:the PC listens where its file on Disk says; a phone with the key learns what plays at once and its Pause is done here in under a second; a wrong key is refused (removed again)', async () => {
   // The user, 25.10.2026: the remote "as fast as possible" (electron/lan.cjs, src/sync/lan.ts).
   if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) {
-    console.log('       skipped: no YANDEX_DISK_TOKEN');
-    return;
+    return { skip: 'no ONI_TEST_DISK_TOKEN' };
   }
   const { WebSocket } = await import('ws');
   const ownId = await page.evaluate(() => window.__wave.sync.deviceSync.device.id);

@@ -11,15 +11,17 @@ const { setupLan } = require('./lan.cjs');
 const { setupTogether } = require('./together.cjs');
 const { requestLimit, fetchBytes } = require('./fetching.cjs');
 
+// A portable audit build must never adopt the installed player's data or own its links.
+const preview = app.isPackaged && require('../package.json').oniPreview === true;
 // The app was called Wave before it became Oni; keep its data folder so the sign-in,
 // history and settings survive the rename.
-app.setPath('userData', process.env.WAVE_USER_DATA || path.join(app.getPath('appData'), 'Wave'));
+app.setPath('userData', preview ? path.join(app.getPath('appData'), 'Oni Preview') : process.env.WAVE_USER_DATA || path.join(app.getPath('appData'), 'Wave'));
 // Automated UI test: silent, and the renderer won't send wave feedback to the real account.
 const TEST_MODE = process.env.WAVE_E2E === '1';
 if (TEST_MODE) app.commandLine.appendSwitch('mute-audio');
 
 // Must match build.appId so the taskbar ties the window to the installed shortcut.
-if (process.platform === 'win32') app.setAppUserModelId('local.wave.player');
+if (process.platform === 'win32') app.setAppUserModelId(preview ? 'local.wave.preview' : 'local.wave.player');
 
 // In-memory session (no "persist:" prefix): Yandex cookies never reach the disk.
 const LOGIN_PARTITION = 'yandex-login';
@@ -88,6 +90,12 @@ function saveToken(value) {
 const diskTokenFile = () => path.join(app.getPath('userData'), 'disk-token.bin');
 
 function loadDiskToken() {
+  // The development token can point to the live archive. Even an isolated end-to-end
+  // run may publish audio, so require a separate test account and a disposable profile.
+  if (TEST_MODE) {
+    diskToken = (!app.isPackaged && process.env.WAVE_USER_DATA && process.env.ONI_TEST_DISK_TOKEN) || null;
+    return;
+  }
   try {
     const raw = fs.readFileSync(diskTokenFile());
     diskToken = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(raw) : raw.toString('utf8');
@@ -247,7 +255,7 @@ function createWindow() {
   mainWindow.on('unresponsive', () => writeLog('warn', 'renderer', 'window is not responding'));
   desktop.keepHome(mainWindow.webContents);
   if (process.env.VITE_DEV_URL) mainWindow.loadURL(process.env.VITE_DEV_URL);
-  else mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  else mainWindow.loadFile(desktop.renderer);
 }
 
 /**
@@ -303,7 +311,10 @@ ipcMain.handle('wave:files:list', async () => {
         await fs.promises.rm(full, { force: true }).catch(() => {});
         return null;
       }
-      const stat = await fs.promises.stat(full).catch(() => null);
+      const stat = await fs.promises.stat(full).catch((e) => {
+        if (e.code === 'ENOENT') return null;
+        throw e;
+      });
       return stat && { name, size: stat.size };
     }),
   );
@@ -366,7 +377,7 @@ ipcMain.handle('wave:link:take', () => {
  * (the copy is deleted then), back to the portable file. */
 const portable = process.env.PORTABLE_EXECUTABLE_FILE;
 function registerLinks(running) {
-  if (!app.isPackaged || TEST_MODE) return;
+  if (!app.isPackaged || TEST_MODE || preview) return;
   app.setAsDefaultProtocolClient('oni', portable && !running ? portable : process.execPath, []);
 }
 

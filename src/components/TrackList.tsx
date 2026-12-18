@@ -1,8 +1,8 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDragSort } from '../ui/dragSort.ts';
 import { ArrowDownToLine, ArrowUp, Ban, GripVertical, CircleCheck, Disc3, Download, Info, Loader2, Pencil, Heart, Link, ListEnd, ListPlus, ListStart, MoreHorizontal, Play, Plus, Radio, Share, Trash2, Undo2, User } from 'lucide-react';
 import type { Track } from '../api/types.ts';
-import { artistNames, catalogTrack } from '../api/yandex.ts';
+import { artistNames, catalogTrack, trackCover } from '../api/yandex.ts';
 import { tr, useT } from '../i18n.ts';
 import { enqueue, offline, playNext, playRadio, toggle, usePlayer } from '../player/player.ts';
 import { addToPlaylist, createPlaylist, dislike, errorText, isOwn, navigate, toast, toggleLike, undislike, useApp } from '../store.ts';
@@ -147,6 +147,23 @@ export function AiBadge({ track }: { track: Track }) {
   );
 }
 
+function TrackTitle({ track: t, label, active }: { track: Track; label: string; active?: boolean }) {
+  return (
+    <div className="tr-title">
+      {/* Marks precede the title so an ellipsis never hides the upload. */}
+      {(isUpload(t) || t.share) && (
+        <span className="badge upload" title={label} data-testid="upload-badge">
+          <ArrowUp size={12} strokeWidth={2.75} />
+        </span>
+      )}
+      {t.title}
+      {t.version && <span className="tr-version"> {t.version}</span>}
+      {t.contentWarning === 'explicit' && <span className="badge">E</span>}
+      {active && <AiBadge track={t} />}
+    </div>
+  );
+}
+
 const TrackRow = memo(function TrackRow({ track: t, index, active, playing, liked, showAlbum, onPlay, onRemove, rowMenu, saved, off, sortable, handle }: RowProps) {
   // taken away by Yandex, but downloaded: it plays from the copy (player.ts, `playable`)
   const unavailable = (t.available === false && saved !== 'done') || Boolean(off);
@@ -187,18 +204,7 @@ const TrackRow = memo(function TrackRow({ track: t, index, active, playing, like
       </div>
       <Cover src={cover} size={40} />
       <div className="tr-main">
-        <div className="tr-title">
-          {/* In front of the title: a long one cuts off its end, and the mark must stay visible. */}
-          {(isUpload(t) || t.share) && (
-            <span className="badge upload" title={tx.menu.uploaded} data-testid="upload-badge">
-              <ArrowUp size={12} strokeWidth={2.75} />
-            </span>
-          )}
-          {t.title}
-          {t.version && <span className="tr-version"> {t.version}</span>}
-          {t.contentWarning === 'explicit' && <span className="badge">E</span>}
-          <AiBadge track={t} />
-        </div>
+        <TrackTitle track={t} label={tx.menu.uploaded} active />
         <div className="tr-artists">
           <ArtistLinks artists={t.artists} plain={isIos || plainArtists(t)} />
         </div>
@@ -274,6 +280,33 @@ export function useRowsShown(total: number) {
   return shown;
 }
 
+/** Keep the height, order and drag positions of every row. Only nearby blocks need
+ * buttons, store subscriptions, cover reads and download indicators. Unlike a timer,
+ * scrolling back also releases the previous blocks (including their object URLs). */
+function TrackBlock({ first, compact, children }: { first: boolean; compact: boolean; children: (visible: boolean) => ReactNode }) {
+  const block = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(first || typeof IntersectionObserver === 'undefined');
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    const element = block.current;
+    // A one-block list (the chart on Home, for instance) keeps its download marks
+    // and controls even if a shelf above pushes it out of view.
+    if (compact || !element || typeof IntersectionObserver === 'undefined') return;
+    // A fast scroll can deliver both leaving and entering in a single batch for this block.
+    const observer = new IntersectionObserver((entries) => setNear(entries[entries.length - 1].isIntersecting), {
+      root: element.closest('.main'),
+      rootMargin: '900px 0px',
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [compact]);
+  return (
+    <div ref={block} className="track-block" onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
+      {children(compact || near || focused)}
+    </div>
+  );
+}
+
 export function TrackList({
   tracks,
   onPlay,
@@ -315,9 +348,27 @@ export function TrackList({
   const list = useRef<HTMLDivElement>(null);
   const sortable = Boolean(onMove) && !filter;
   useDragSort(list, { enabled: sortable && (!isIos || reordering), mode: isIos ? 'handle' : 'row', hold: true, onMove: (from, to) => onMove?.(from, to) });
-  // All of them while searching the list or putting it in order.
-  const drawn = useRowsShown(tracks.length);
-  const limit = filter || reordering ? tracks.length : drawn;
+  // Filtering preserves positions in the source list. The groups are stable while a
+  // song plays, and only the groups near the screen subscribe to the individual rows.
+  const groups = useMemo(() => {
+    const blocks: number[][] = [];
+    let block: number[] = [];
+    for (let i = 0; i < tracks.length; i++) {
+      if (filter && !trackMatches(tracks[i], filter)) continue;
+      if (block.length === FIRST_ROWS) block = [];
+      if (!block.length) blocks.push(block);
+      block.push(i);
+    }
+    return blocks;
+  }, [tracks, filter]);
+  // Paint the first screen before creating positions for the rest of a large list.
+  const [opened, setOpened] = useState(false);
+  const longer = groups.length > 1;
+  useEffect(() => {
+    if (opened || !longer) return;
+    const frame = requestAnimationFrame(() => setOpened(true));
+    return () => cancelAnimationFrame(frame);
+  }, [opened, longer]);
   return (
     <div ref={list} className={cx('track-list', !showAlbum && 'no-album', reordering && 'reordering')}>
       {reordering && (
@@ -328,26 +379,53 @@ export function TrackList({
           </button>
         </div>
       )}
-      {tracks.map((t, i) =>
-        i >= limit || (filter && !trackMatches(t, filter)) ? null : (
-          <TrackRow
-            key={`${t.id}-${i}`}
-            track={t}
-            index={i}
-            active={t.id === currentId}
-            playing={playing}
-            liked={liked.has(String(t.id))}
-            showAlbum={showAlbum}
-            onPlay={onPlay}
-            onRemove={onRemove}
-            rowMenu={rowMenu}
-            saved={offlineState(t.id)}
-            off={offlineNow && !offline?.has(t.id)}
-            sortable={sortable}
-            handle={reordering && sortable}
-          />
-        ),
-      )}
+      {(opened ? groups : groups.slice(0, 1)).map((indices, n) => (
+        <TrackBlock key={n} first={n === 0} compact={!longer}>
+          {(visible) => indices.map((i) => {
+            const t = tracks[i];
+            const active = t.id === currentId;
+            const saved = offlineState(t.id);
+            const off = offlineNow && !offline?.has(t.id);
+            const key = `${t.id}-${i}`;
+            if (!visible) return (
+              <div
+                key={key}
+                className={cx('track-row', active && 'active', (off || (t.available === false && saved !== 'done')) && 'unavailable')}
+                data-track-id={t.id}
+                data-sort-index={sortable ? i : undefined}
+              >
+                {/* A lightweight text row keeps the list readable while scrolling quickly
+                    and preserves titles, upload marks and matches for find-in-page. */}
+                {t.share && !offlineNow && <Cover src={trackCover(t, 100)} size={40} />}
+                <div className="tr-main" style={{ gridColumn: t.share && !offlineNow ? '2 / -1' : '1 / -1' }}>
+                  <TrackTitle track={t} label={tx.menu.uploaded} />
+                  {isUpload(t) && !plainArtists(t)
+                    ? <ArtistLinks artists={t.artists} plain={isIos} />
+                    : filter && [artistNames(t), t.albums?.[0]?.title].filter(Boolean).join(' · ')}
+                </div>
+              </div>
+            );
+            return (
+              <TrackRow
+                key={key}
+                track={t}
+                index={i}
+                active={active}
+                playing={active && playing}
+                liked={liked.has(String(t.id))}
+                showAlbum={showAlbum}
+                onPlay={onPlay}
+                onRemove={onRemove}
+                rowMenu={rowMenu}
+                saved={saved}
+                off={off}
+                sortable={sortable}
+                handle={reordering && sortable}
+              />
+            );
+          })}
+        </TrackBlock>
+      ))}
     </div>
   );
 }

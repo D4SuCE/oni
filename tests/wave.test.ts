@@ -271,5 +271,19 @@ await test('"Skipped" from the mixes leaves the wave too while "hide what I skip
   assert(off.rejectReason(mkTrack(1)) === null, 'the switch off: it plays');
 });
 
+await test('the reserve never relaxes a dislike or a skip received after the batch', async () => {
+  const history = new ListenHistory(memoryStore());
+  const pool = [mkTrack(0), mkTrack(1), mkTrack(2)];
+  for (const t of pool) history.record(t, 90, true);
+  const blocked = new Set<string>();
+  const engine = new WaveEngine(fakeYandex(pool).api, history, tuning({ onlyNew: true }), (id) => blocked.has(id));
+  await engine.start();
+  blocked.add(pool[0].id);
+  engine.isSkipped = (t) => t.id === pool[1].id;
+  assert((await engine.next())?.id === pool[2].id, 'a newly blocked track escaped from the reserve');
+  assert((await engine.next()) === null, 'only blocked tracks are left');
+  assert(engine.stats.relaxed === 1, 'only the eligible repeat was played');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

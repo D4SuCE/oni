@@ -8,7 +8,7 @@ import { api } from '../api/client.ts';
 import type { Playlist, Track } from '../api/types.ts';
 import { tr } from '../i18n.ts';
 import { friendsList } from '../share/friend.ts';
-import { shareSoon } from '../share/owner.ts';
+import { refreshVisibility } from '../share/owner.ts';
 import { offline, playRadio, playShuffled, playTracks } from '../player/player.ts';
 import { back, errorText, isOwn, refreshPlaylists, samePlaylist, toast, togglePlaylistLike, useApp } from '../store.ts';
 import { downloadList } from '../ui/offline.ts';
@@ -36,6 +36,7 @@ export async function renamePlaylist(pl: Playlist) {
 export async function deletePlaylist(pl: Playlist) {
   if (!(await confirmDialog(tr().playlist.deleteTitle, tr().playlist.deleteMessage(pl.title)))) return;
   await api.deletePlaylist(pl.kind);
+  refreshVisibility();
   await refreshPlaylists();
   const route = useApp.getState().route;
   if (route.name === 'playlist' && samePlaylist(route, pl)) back();
@@ -53,7 +54,7 @@ export async function setPlaylistPrivate(pl: Playlist, on: boolean) {
     return null;
   }
   void refreshPlaylists();
-  shareSoon();
+  refreshVisibility();
   toast(on ? tr().playlist.madePrivate : tr().playlist.madePublic);
   return value;
 }

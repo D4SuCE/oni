@@ -115,6 +115,18 @@ public class RemotePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// On sign-out the widget and the system must not retain the last title.
+    static func clearNowPlaying() {
+        shared?.artworkURL = nil
+        shared?.artwork = nil
+        toldLockScreen = [:]
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+        MPRemoteCommandCenter.shared().likeCommand.isActive = false
+        NowPlayingShare.clear()
+        WidgetCenter.shared.reloadTimelines(ofKind: "OniRemote")
+    }
+
     private func loadArtwork(_ address: String?) {
         artworkURL = address
         artwork = nil

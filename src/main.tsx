@@ -18,7 +18,9 @@ if (isIos) document.documentElement.classList.add('ios');
 if (location.hash === '#mini') import('./mini/MiniPlayer.tsx').then((m) => m.mountMini());
 else
   void loadStorage().then(async () => {
+    if (import.meta.env.MODE === 'e2e') await import('./testBridge.ts');
     await import('./boot.tsx');
+    if (import.meta.env.MODE !== 'e2e') return;
     // iOS simulator runs in CI (Debug builds only set the flag): walk the main path once.
     // The screens for the releases page instead (screens.yml).
     if ((window as { __oniScreens?: boolean }).__oniScreens) import('./ios-screens.ts').then((m) => m.runScreens());

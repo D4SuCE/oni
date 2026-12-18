@@ -36,9 +36,10 @@ jobs:
           xcodebuild -version
           xcrun simctl list runtimes | grep iOS || true
       - run: npm ci
-      - name: Web build and sync
+      - name: Web build for simulator
+        if: github.event_name == 'workflow_dispatch' && inputs.smoke
         run: |
-          npx vite build
+          npx vite build --mode e2e
           npx cap sync ios
 
       - name: Simulator build
@@ -135,6 +136,11 @@ jobs:
           fi
         env:
           ONI_TEST_TOKEN: ${{ secrets.YANDEX_MUSIC_TOKEN }}
+
+      - name: Production web build for IPA
+        run: |
+          npm run build
+          npx cap sync ios
 
       - name: Unsigned IPA
         run: |

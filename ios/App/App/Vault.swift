@@ -18,25 +18,33 @@ import Accelerate
 /// Sealing and opening here keeps the audio off the bridge: as base64 text through the page it
 /// froze the iPhone's interface on every downloaded track.
 enum Vault {
-    static let keychainKey = "offline-key"
-    private static var cached: SymmetricKey?
+    private static var cached: [String: SymmetricKey] = [:]
     private static let lock = NSLock()
 
-    static func set(base64: String) {
-        guard let data = Data(base64Encoded: base64), data.count == 32 else { return }
-        lock.lock()
-        cached = SymmetricKey(data: data)
-        lock.unlock()
-        if KeychainPlugin.read(key: keychainKey) != base64 { _ = KeychainPlugin.store(key: keychainKey, value: base64) }
+    /// The original profile keeps its old, unprefixed files and Keychain entry.
+    /// A background task carries its profile in its id even across app restarts.
+    static func prefix(of name: String) -> String {
+        guard name.hasPrefix("__oni_"),
+              let range = name.range(of: "^__oni_[0-9]+__", options: .regularExpression) else { return "" }
+        return String(name[range])
     }
 
-    static var key: SymmetricKey? {
+    static func set(base64: String, prefix: String) {
+        guard Vault.prefix(of: prefix) == prefix, let data = Data(base64Encoded: base64), data.count == 32 else { return }
+        let entry = prefix + "offline-key"
         lock.lock()
         defer { lock.unlock() }
-        if cached == nil, let b64 = KeychainPlugin.read(key: keychainKey), let data = Data(base64Encoded: b64), data.count == 32 {
-            cached = SymmetricKey(data: data)
+        cached[prefix] = SymmetricKey(data: data)
+        if KeychainPlugin.read(key: entry) != base64 { _ = KeychainPlugin.store(key: entry, value: base64) }
+    }
+
+    static func key(for prefix: String) -> SymmetricKey? {
+        lock.lock()
+        defer { lock.unlock() }
+        if cached[prefix] == nil, let b64 = KeychainPlugin.read(key: prefix + "offline-key"), let data = Data(base64Encoded: b64), data.count == 32 {
+            cached[prefix] = SymmetricKey(data: data)
         }
-        return cached
+        return cached[prefix]
     }
 
     static func seal(_ data: Data, with key: SymmetricKey) throws -> Data {

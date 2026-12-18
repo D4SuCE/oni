@@ -22,7 +22,7 @@ jobs:
       - run: npm ci
       - name: Web build and sync
         run: |
-          npx vite build
+          npx vite build --mode e2e
           npx cap sync ios
       - name: Simulator build
         run: |

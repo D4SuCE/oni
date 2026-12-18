@@ -5,8 +5,9 @@ import type { Account, Playlist, Track } from './api/types.ts';
 import { api, loadJson, storage, transport } from './api/client.ts';
 import { signInRefused, trackKey } from './api/yandex.ts';
 import { tr, useLang } from './i18n.ts';
-import { audio, dropFromQueue, offline, onNetworkLost, setDislikedCheck, setLikedCheck, setOfflineMode, usePlayer, warmWave, waveFeedback } from './player/player.ts';
-import { connectDisk, startSync } from './sync/index.ts';
+import { selectProfile } from './api/profile.ts';
+import { resetPlayback, dropFromQueue, offline, onNetworkLost, setDislikedCheck, setLikedCheck, setOfflineMode, usePlayer, warmWave, waveFeedback } from './player/player.ts';
+import { connectDisk, disconnectDisk, startSync, useSync } from './sync/index.ts';
 import { checkWaiting } from './import/run.ts';
 import { openPlus, plusNotice } from './ui/plus.ts';
 
@@ -135,69 +136,93 @@ export function errorText(e: unknown) {
 
 // --------------------------------------------------------------------- auth
 
-export async function init() {
+let session = 0;
+const scheduled = new Set<ReturnType<typeof setTimeout>>();
+
+function later(ms: number, task: (current: () => boolean) => Promise<void>) {
+  const started = session;
+  const current = () => session === started && get().auth === 'ready';
+  const timer = setTimeout(() => {
+    scheduled.delete(timer);
+    if (current()) void task(current).catch((e) => console.warn('[session]', e));
+  }, ms);
+  scheduled.add(timer);
+}
+
+export async function init(freshLogin = false) {
+  const started = session;
   let cached: Account | null = null;
   try {
-    if (!(await transport.hasToken())) {
-      set({ auth: 'login' });
+    const signedIn = await transport.hasToken();
+    if (session !== started) return;
+    if (!signedIn) return set({ auth: 'login' });
+    const previous = loadJson<Account | null>(ACCOUNT_CACHE, null);
+    if (previous?.uid && !selectProfile(previous.uid, previous.uid)) {
+      // Remember the original owner before even an offline start can reach Settings → Log out.
+      window.location.reload();
       return;
     }
-    cached = loadJson<Account | null>(ACCOUNT_CACHE, null);
+    cached = freshLogin ? null : previous;
     if (cached && !navigator.onLine) return goOffline(cached);
-
     const account = await api.account(true, cached ? 5_000 : 20_000);
+    if (session !== started) return;
+    // A successful network reply supersedes the cached identity, even if persisting it fails.
+    cached = null;
+    const protectLegacy = freshLogin || storage.hadPersonalData;
+    if (!selectProfile(account.uid, previous?.uid, protectLegacy)) {
+      // The player, history, import queue and recommendation caches are page singletons.
+      // Re-create them together, never partially re-use the old account's instances.
+      await Promise.all([disconnectDisk(), resetPlayback()]);
+      window.location.reload();
+      return;
+    }
     storage.setItem(ACCOUNT_CACHE, JSON.stringify(account));
     set({ account, auth: 'ready', offline: false });
     setOfflineMode(false);
     showKeptLibrary();
-    refreshLibrary();
+    void refreshLibrary();
     startOnline(account);
   } catch (e) {
-    // No network (not a refused token): start from what was saved last time, with the downloads.
+    if (session !== started) return;
     if (!signInRefused(e) && cached) return goOffline(cached);
     toast(tr().toast.loginFailed(errorText(e)));
     set({ auth: 'login' });
   }
 }
 
-/** What needs the network and runs once a run, at the first moment there is one: at the start or, a
- * start without a network, when it comes back (until then the history, the remote and the backup
- * stayed off until Oni was started again). */
 let startedOnline = false;
 function startOnline(account: Account) {
   if (startedOnline) return;
+  const started = session;
   startedOnline = true;
-  useApp.setState({ onlineStarted: true });
+  set({ onlineStarted: true });
   tellPlus(account);
   warmWave();
-  // A room listened in a little while ago (the iPhone's Oni put to sleep) is joined again, once Disk is known.
-  void startSync().then(() => import('./together/index.ts')).then((m) => m.resumeTogether());
-  lookAgain();
-}
-
-/** Tracks of imported playlists Yandex had not got: asked for again once a day, added to their
- * playlist once found (src/import/run.ts). A little after the start, so it does not slow it. */
-function lookAgain() {
-  // and one's own shared uploads catch up with the playlists (src/share; the desktop, sharing on)
-  // (not from a test run: it would mark the account's playlists)
-  setTimeout(() => void (transport.testMode || import('./share/owner.ts').then((m) => m.shareUploads())), 60_000);
-  // and this device counted once in "Us: N" (Settings → About; ui/userCount.ts)
+  void startSync(account.uid, toast).then(async () => {
+    if (started !== session) return;
+    if (sessionStorage.getItem('oni.connectDisk')) {
+      sessionStorage.removeItem('oni.connectDisk');
+      if (transport.hasDiskToken && !(await transport.hasDiskToken()) && session === started) await connectDisk();
+    }
+    const room = await import('./together/index.ts');
+    if (session === started) await room.resumeTogether();
+  }).catch((e) => console.warn('[sync]', e));
+  if (transport.testMode) return;
   void import('./ui/userCount.ts').then((m) => m.countMe()).catch(() => {});
-  // and the downloads Yandex has taken away since: kept for good (ui/offline.ts)
-  setTimeout(() => void import('./ui/offline.ts').then((m) => m.keepGoneDownloads()).catch(() => {}), 30_000);
-  // and the day's backup of the library (src/backup), once the Disk is there; not from a test run
-  setTimeout(() => {
-    if (transport.testMode) return;
-    void import('./sync/index.ts').then(({ useSync }) => useSync.getState().connected && import('./backup/backup.ts').then((m) => m.backUp())).catch(() => {});
-  }, 90_000);
-  setTimeout(() => {
-    checkWaiting()
-      .then((added) => {
-        for (const [title, n] of added ?? []) toast(tr().transfer.addedLater(title, n));
-        if (added?.size) refreshPlaylists();
-      })
-      .catch(() => {});
-  }, 30_000);
+  later(30_000, async (current) => {
+    const m = await import('./ui/offline.ts');
+    if (current()) await m.keepGoneDownloads();
+  });
+  later(90_000, async (current) => {
+    const m = await import('./backup/backup.ts');
+    if (current() && useSync.getState().connected) await m.backUp();
+  });
+  later(30_000, async (current) => {
+    const added = await checkWaiting();
+    if (!current()) return;
+    for (const [title, n] of added ?? []) toast(tr().transfer.addedLater(title, n));
+    if (added?.size) await refreshPlaylists();
+  });
 }
 
 const ACCOUNT_CACHE = 'app.account.v1';
@@ -265,12 +290,16 @@ if (typeof window !== 'undefined') window.addEventListener('offline', lostNetwor
 
 async function reconnect() {
   if (!get().offline) return;
+  const started = session;
+  const previous = get().account?.uid;
   let account: Account;
   try {
     account = await api.account(true);
   } catch {
     return;
   }
+  if (started !== session || !get().offline || get().account?.uid !== previous) return;
+  if (String(previous) !== String(account.uid)) return logout();
   clearInterval(reconnecting);
   window.removeEventListener('online', reconnect);
   storage.setItem(ACCOUNT_CACHE, JSON.stringify(account));
@@ -282,29 +311,45 @@ async function reconnect() {
 }
 
 export async function loginWithToken(token: string) {
+  sessionStorage.removeItem('oni.connectDisk');
   await transport.setToken(token);
-  await init();
+  await init(true);
 }
 
 export async function loginWithYandex() {
-  if (!transport.login) return;
-  if (!(await transport.login(useLang.getState().lang))) return;
-  await init();
-  // The shared history and the remote at once (the user, 25.10.2026: "why not both at the first sign-in?").
-  // Disk takes a token of Oni's own app at Yandex, not the music one, so it is a second page; signed in
-  // already, it is one "Allow". Closed, Settings has the button as before.
-  if (get().auth === 'ready' && transport.hasDiskToken && !(await transport.hasDiskToken())) await connectDisk();
+  if (!transport.login || !(await transport.login(useLang.getState().lang))) return;
+  sessionStorage.setItem('oni.connectDisk', '1');
+  await init(true);
 }
 
 export async function logout() {
-  await transport.setToken(null);
-  // Nothing of this account for the next one: its music stops, its library and its likes go.
-  audio.pause();
-  clearTimeout(libraryRetry);
-  storage.removeItem(LIBRARY_CACHE);
-  storage.removeItem(ACCOUNT_CACHE);
+  if (get().auth !== 'ready') return;
+  session++;
   startedOnline = false;
-  set({ auth: 'login', account: null, playlists: [], likedPlaylists: [], liked: new Set(), likedKeys: [], disliked: new Set(), libraryReady: false, onlineStarted: false });
+  clearTimeout(libraryRetry);
+  clearInterval(reconnecting);
+  window.removeEventListener('online', reconnect);
+  for (const timer of scheduled) clearTimeout(timer);
+  scheduled.clear();
+  sessionStorage.removeItem('oni.connectDisk');
+  set({ auth: 'loading', account: null, offline: false, onlineStarted: false, toast: null });
+  try {
+    // Drop both authorizations before allowing another sign-in. A new page also
+    // discards listeners, pending requests and in-memory state of this session.
+    await Promise.all([
+      disconnectDisk(),
+      transport.setToken(null),
+      resetPlayback(),
+      import('./together/index.ts').then((room) => room.leaveTogether()).catch((e) => console.warn('[room]', e)),
+    ]);
+    storage.removeItem(LIBRARY_CACHE);
+    storage.removeItem(ACCOUNT_CACHE);
+    set({ ...useApp.getInitialState(), auth: 'login' });
+    window.location.reload();
+  } catch (e) {
+    toast(tr().common.failed(errorText(e)));
+    await init();
+  }
 }
 
 // ------------------------------------------------------------------ library
@@ -326,6 +371,8 @@ let libraryRetry: ReturnType<typeof setTimeout> | undefined;
 const LIBRARY_RETRY = 30_000;
 
 export async function refreshLibrary() {
+  const owner = get().account;
+  const revision = libraryChanges;
   clearTimeout(libraryRetry);
   let missing = false;
   /** A part that failed stays as it is, and it is asked for again: read once a run, a moment of bad
@@ -343,7 +390,11 @@ export async function refreshLibrary() {
     part(api.likedPlaylists(), () => get().likedPlaylists),
   ]);
   // Signed out meanwhile: this was the old account's.
-  if (!get().account) return;
+  if (!owner || get().account !== owner) return;
+  if (revision !== libraryChanges || changes.size) {
+    libraryRetry = setTimeout(refreshLibrary, 1_000);
+    return;
+  }
   // Covers for tracks downloaded before they were kept (in the background, once there is a network).
   offline?.fillCovers().catch(() => {});
   set({
@@ -363,65 +414,78 @@ export async function refreshLibrary() {
 }
 
 export async function refreshPlaylists() {
-  set({ playlists: await api.playlists() });
+  const account = get().account;
+  const playlists = await api.playlists();
+  if (account && get().account === account) set({ playlists });
 }
 
-export async function toggleLike(t: Track) {
-  // a friend's upload (src/share) is not Yandex's: there is nothing to like (Yandex refuses it)
-  if (t.share) return;
-  const id = String(t.id);
-  const wasLiked = get().liked.has(id);
-  const liked = new Set(get().liked);
-  wasLiked ? liked.delete(id) : liked.add(id);
-  const likedKeys = wasLiked ? get().likedKeys.filter((k) => k.split(':')[0] !== id) : [trackKey(t), ...get().likedKeys];
-  set({ liked, likedKeys });
-  try {
-    await api.setLiked([trackKey(t)], !wasLiked);
-    if (t.trackSource === 'UGC') void import('./share/owner.ts').then((m) => m.shareSoon());
-    if (!wasLiked) {
-      waveFeedback('like', t);
-      if (get().disliked.has(id)) {
-        const disliked = new Set(get().disliked);
-        disliked.delete(id);
-        set({ disliked });
-      }
+// One ordered list is canonical. The Set is an index for rendering hearts.
+const likeState = (likedKeys: string[]) => ({ likedKeys, liked: new Set(likedKeys.map((k) => k.split(':')[0])) });
+let libraryChanges = 0;
+const changes = new Map<string, Promise<void>>();
+
+function changeTrack(id: string, operation: () => Promise<void>) {
+  const started = session;
+  const prior = changes.get(id);
+  const task = (async () => {
+    if (prior) await prior;
+    if (started !== session) return;
+    libraryChanges++;
+    try {
+      await operation();
+    } finally {
+      libraryChanges++;
     }
-  } catch (e) {
-    toast(tr().common.failed(errorText(e)));
-    refreshLibrary();
-  }
+  })();
+  changes.set(id, task);
+  return task.finally(() => { if (changes.get(id) === task) changes.delete(id); });
 }
 
-export async function dislike(t: Track) {
-  if (t.share) return;
+function updateMark(id: string, key: string | null, blocked: boolean, at = 0) {
+  const disliked = new Set(get().disliked);
+  if (blocked) disliked.add(id);
+  else disliked.delete(id);
+  const order = get().likedKeys.filter((k) => k.split(':')[0] !== id);
+  if (key) order.splice(Math.max(0, at), 0, key);
+  set({ ...likeState(order), disliked });
+  const { likedKeys, playlists, likedPlaylists, libraryReady } = get();
+  if (libraryReady) storage.setItem(LIBRARY_CACHE, JSON.stringify({ likedKeys, disliked: [...disliked], playlists, likedPlaylists }));
+}
+
+function mark(t: Track, action: 'like' | 'dislike' | 'undo') {
+  if (t.share) return Promise.resolve();
   const id = String(t.id);
-  const disliked = new Set(get().disliked);
-  disliked.add(id);
-  const liked = new Set(get().liked);
-  liked.delete(id);
-  set({ disliked, liked });
-  dropFromQueue(id);
-  waveFeedback('dislike', t);
-  try {
-    await api.setDisliked([trackKey(t)], true);
-    // pressed by mistake: undone right here (the user, 27.10.2026: "can't bring it back")
-    toast(tr().toast.disliked, { label: tr().toast.undo, run: () => void undislike(t) });
-  } catch (e) {
-    toast(tr().common.failed(errorText(e)));
-  }
+  return changeTrack(id, async () => {
+    const { account, likedKeys, disliked } = get();
+    if (!account) return;
+    const at = likedKeys.findIndex((key) => key.split(':')[0] === id);
+    const old = likedKeys[at] ?? null;
+    const wasBlocked = disliked.has(id);
+    const key = trackKey(t);
+    const next = action === 'like' ? (old ? null : key) : action === 'dislike' ? null : old;
+    updateMark(id, next, action === 'dislike', action === 'undo' ? at : 0);
+    try {
+      if (action === 'like') await api.setLiked([key], !old);
+      else await api.setDisliked([key], action === 'dislike');
+    } catch (e) {
+      if (get().account !== account) return;
+      updateMark(id, old, wasBlocked, at);
+      toast(tr().common.failed(errorText(e)));
+      return;
+    }
+    if (get().account !== account) return;
+    if (t.trackSource === 'UGC') void import('./share/owner.ts').then((m) => m.shareSoon());
+    if (action === 'dislike') {
+      dropFromQueue(id);
+      waveFeedback('dislike', t);
+      toast(tr().toast.disliked, { label: tr().toast.undo, run: () => void undislike(t) });
+    } else if (action === 'undo') toast(tr().toast.recommendedAgain);
+    else if (!old) waveFeedback('like', t);
+  });
 }
-
-export async function undislike(t: Track) {
-  const disliked = new Set(get().disliked);
-  disliked.delete(String(t.id));
-  set({ disliked });
-  try {
-    await api.setDisliked([trackKey(t)], false);
-    toast(tr().toast.recommendedAgain);
-  } catch (e) {
-    toast(errorText(e));
-  }
-}
+export const toggleLike = (t: Track) => mark(t, 'like');
+export const dislike = (t: Track) => mark(t, 'dislike');
+export const undislike = (t: Track) => mark(t, 'undo');
 
 export async function addToPlaylist(pl: Playlist, t: Track) {
   try {

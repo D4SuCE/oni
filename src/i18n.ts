@@ -426,6 +426,8 @@ const ru = {
     madePublic: 'Доступ открыт: друг может зайти в плейлист и подписаться',
     byOwner: (owner: string) => `Плейлист · ${owner}`,
     moveFailed: (msg: string) => `Не удалось переместить трек: ${msg}`,
+    changed: 'Плейлист изменился. Список обновлён, повторите действие.',
+    missing: 'Не все треки загрузились. Повторите загрузку.',
     removeFailed: (msg: string) => `Не удалось удалить: ${msg}`,
     renameTitle: 'Переименовать плейлист',
     rename: 'Переименовать',
@@ -509,6 +511,8 @@ const ru = {
     badge: (n: number) => `Вместе · ${n + 1}`,
   },
   settings: {
+    diskChecking: 'Проверяем подключение Диска. Если нет сети, повторим автоматически.',
+    diskMismatch: 'Не удалось подтвердить, что Диск принадлежит этому аккаунту. Подключите свой Диск в настройках.',
     account: 'Аккаунт',
     plus: 'Яндекс Плюс',
     plusActive: 'Плюс активен',
@@ -612,6 +616,7 @@ const ru = {
     autostartHint: 'Oni открывается при входе в Windows — свёрнутым в трей, музыка не начинается сама',
   },
   transfer: {
+    importConflict: 'Прошлый импорт изменился. Проверьте плейлист или выберите другое название.',
     title: 'Перенести плейлист',
     kicker: 'Перенос',
     hint: 'Ссылка на открытый плейлист Spotify, Apple Music, YouTube или YouTube Music — или список песен, по строке: «Исполнитель — Название». Можно файл: .csv из Exportify или .txt. Песни ищутся в Яндекс Музыке; из других сервисов ничего не скачивается.',
@@ -685,7 +690,9 @@ const ru = {
     toMine: 'Добавить себе',
     setting: 'Делиться загруженными треками',
     settingHint:
-      'Ваши загруженные mp3 по плейлистам выгружаются в папку Oni на Яндекс Диске. Друг с Oni, открыв ваш плейлист или «Мне нравится», увидит его таким же, как у вас: с загруженными треками, в том же порядке. Приватные плейлисты друг не видит. Ссылка на папку нигде не видна.',
+      'Друзья увидят ваши MP3 в открытых плейлистах и «Мне нравится». Файлы доступны всем, у кого есть ссылка на общую папку. Один лайк не откроет доступ к треку из закрытого плейлиста. Резервные копии хранятся отдельно. Ссылка на отдельный трек действует в Oni 7 дней. Копия удаляется при следующем подключении владельца к Диску после истечения срока.',
+    revoking: 'Закрываю доступ к папке и ссылкам…',
+    revokeFailed: (msg: string) => `Доступ может оставаться открытым. Повторю автоматически. ${msg}`,
     needsDisk: 'Нужен подключённый Яндекс Диск (выше)',
     syncing: (done: number, total: number) => (total ? `Выгружаю треки: ${done} из ${total}` : 'Проверяю плейлисты…'),
     status: (tracks: number, playlists: number) => `Общих: ${tracks} ${tracks === 1 ? 'трек' : 'треков'} в ${playlists} ${playlists === 1 ? 'плейлисте' : 'плейлистах'}`,
@@ -695,7 +702,7 @@ const ru = {
   backup: {
     kicker: 'Яндекс Диск',
     title: 'Резервные копии',
-    hint: 'Раз в день Oni сохраняет плейлисты, «Мне нравится» и список скачанного в свою папку на Диске, а ваши загруженные mp3 — файлами, каждый трек один раз, рядом с выложенными для друзей («Приложения/Oni/shared»); хранятся две недели',
+    hint: 'Раз в день Oni сохраняет плейлисты, «Мне нравится» и список скачанного. Ваши загруженные MP3 хранятся в закрытой папке «Приложения/Oni/backup/audio». Храним 14 последних копий.',
     none: 'Копий пока нет — первая появится в течение дня после подключения Диска',
     restore: 'Вернуть',
     restoring: 'Возвращаю…',
@@ -1255,6 +1262,8 @@ const en: Dict = {
     madePublic: 'Opened: a friend can open this playlist and follow it',
     byOwner: (owner) => `Playlist · ${owner}`,
     moveFailed: (msg) => `Couldn't move the track: ${msg}`,
+    changed: 'The playlist changed. Check the updated list and try again.',
+    missing: 'Some tracks are missing. Try loading the list again.',
     removeFailed: (msg) => `Couldn't remove: ${msg}`,
     renameTitle: 'Rename playlist',
     rename: 'Rename',
@@ -1338,6 +1347,8 @@ const en: Dict = {
     badge: (n) => `Together · ${n + 1}`,
   },
   settings: {
+    diskChecking: 'Checking your Disk connection. Oni will retry automatically if offline.',
+    diskMismatch: 'Could not verify the Disk owner. Connect your own Yandex Disk in Settings.',
     account: 'Account',
     plus: 'Yandex Plus',
     plusActive: 'Plus is active',
@@ -1441,6 +1452,7 @@ const en: Dict = {
     autostartHint: 'Oni opens when you sign in to Windows — in the tray, without starting the music',
   },
   transfer: {
+    importConflict: 'The previous import changed. Check the playlist or use a new name.',
     title: 'Bring a playlist over',
     kicker: 'Import',
     hint: 'A link to a public playlist on Spotify, Apple Music, YouTube or YouTube Music — or a list of songs, one a line: "Artist — Title". A file works too: a .csv from Exportify, or .txt. The songs are looked for in Yandex Music; nothing is downloaded from the other services.',
@@ -1513,7 +1525,9 @@ const en: Dict = {
     toMine: 'Add to mine',
     setting: 'Share my uploaded tracks',
     settingHint:
-      "Your uploaded mp3s go, by playlist, to Oni's folder on your Yandex Disk. A friend with Oni who opens a playlist of yours or your Liked sees it as you do: with your uploads, in the same order. Private playlists stay out of it. The folder's link is shown nowhere.",
+      "Friends see your MP3s in public playlists and Liked. Anyone with the shared folder link can open its files. Liking a track in a private playlist alone does not share it. Backups are stored separately. Single-track links work in Oni for 7 days. The copy is removed when the owner next connects to Disk after expiry.",
+    revoking: 'Closing access to the folder and links…',
+    revokeFailed: (msg) => `Access may still be open. Oni will retry automatically. ${msg}`,
     needsDisk: 'Yandex Disk has to be connected (above)',
     syncing: (done, total) => (total ? `Uploading tracks: ${done} of ${total}` : 'Looking at the playlists…'),
     status: (tracks, playlists) => `Shared: ${tracks} ${tracks === 1 ? 'track' : 'tracks'} in ${playlists} ${playlists === 1 ? 'playlist' : 'playlists'}`,
@@ -1523,7 +1537,7 @@ const en: Dict = {
   backup: {
     kicker: 'Yandex Disk',
     title: 'Backups',
-    hint: "Once a day Oni keeps your playlists, Liked and the list of downloads in its folder on your Disk, and your uploaded mp3s as files, each track once, beside those shared with friends (\"Applications/Oni/shared\"); two weeks' worth are kept",
+    hint: 'Oni backs up playlists, Liked and the downloads list daily. Uploaded MP3s are kept in the private Applications/Oni/backup/audio folder. The last 14 copies are kept.',
     none: 'No backups yet — the first comes within a day of connecting the Disk',
     restore: 'Restore',
     restoring: 'Restoring…',

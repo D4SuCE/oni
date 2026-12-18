@@ -7,6 +7,8 @@
 import { registerPlugin } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { toBase64 } from '../api/bytes.ts';
+import { filePrefix } from '../api/profile.ts';
+import { nativeId } from './nativeId.ts';
 import type { SoundLogEntry } from './soundLog.ts';
 
 /** How the system equalizer's bands are set up (the defaults are how Oni plays). */
@@ -28,6 +30,7 @@ interface PlayerPlugin {
   fetch(options: { id: string; url: string; ext: string }): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
+  reset(options: { prefix: string }): Promise<void>;
   seek(options: { time: number }): Promise<void>;
   setEq(options: { enabled: boolean; preamp: number; gains: number[] }): Promise<void>;
   setGain(options: { value: number }): Promise<void>;
@@ -92,6 +95,10 @@ export class NativeAudio extends EventTarget {
   private over = false;
   private opening: Promise<void> = Promise.resolve();
   private seq = 0;
+  /** A play waiting for open(). A pause or a newer play cancels it, even when
+   * the new file is not yet ready and stopped is still true. */
+  private playRequest = 0;
+  private waitingToPlay = false;
   /** The crossing asked for by `crossfade`, taken by its `open`. */
   private cross = { from: 0, hold: 0, fadeIn: 0 };
   private commandAt = 0;
@@ -170,6 +177,7 @@ export class NativeAudio extends EventTarget {
     this.crossing = false;
     this.short = false;
     this.source = value;
+    this.waitingToPlay = false;
     this.stopped = true;
     this.over = false;
     this.time = 0;
@@ -212,7 +220,9 @@ export class NativeAudio extends EventTarget {
   }
 
   private async open(value: string, seq: number, fade = 0) {
-    const { id, ext, keep, key, duration } = this.next;
+    const { ext, key, duration } = this.next;
+    const id = nativeId(this.next.id);
+    const keep = this.next.keep.map(nativeId);
     // A crossing's own shape (to the words); a plain open has none.
     const shape = fade > 0 ? this.cross : { from: 0, hold: 0, fadeIn: fade };
     this.cross = { from: 0, hold: 0, fadeIn: 0 };
@@ -225,6 +235,7 @@ export class NativeAudio extends EventTarget {
         const bytes = new Uint8Array(await (await fetch(value)).arrayBuffer());
         const file = `${id}.${ext}`;
         await Filesystem.writeFile({ path: `oni-play/${file}`, directory: Directory.Cache, data: toBase64(bytes), recursive: true });
+        if (seq !== this.seq) return;
         opened = await OniPlayer.open({ id, file, ext, keep, fade, ...crossing });
       } else opened = await OniPlayer.open({ id, url: value, ext, keep, fade, duration, ...crossing });
       if (seq !== this.seq) return;
@@ -248,9 +259,10 @@ export class NativeAudio extends EventTarget {
     this.at = performance.now();
     this.over = false;
     this.emit('seeking');
+    const seq = this.seq;
     this.opening
-      .then(() => OniPlayer.seek({ time: value }))
-      .then(() => this.emit('seeked'))
+      .then(() => seq === this.seq ? OniPlayer.seek({ time: value }) : undefined)
+      .then(() => { if (seq === this.seq) this.emit('seeked'); })
       .catch(() => {});
   }
 
@@ -268,24 +280,49 @@ export class NativeAudio extends EventTarget {
 
   async play() {
     const seq = this.seq;
-    await this.opening;
-    if (seq !== this.seq) return;
+    const request = ++this.playRequest;
+    this.waitingToPlay = true;
+    try {
+      await this.opening;
+    } finally {
+      if (request === this.playRequest) this.waitingToPlay = false;
+    }
+    if (seq !== this.seq || request !== this.playRequest) return;
     this.commandAt = performance.now();
     this.stopped = false;
     this.over = false;
     this.at = performance.now();
     this.emit('play');
     await OniPlayer.play();
-    this.emit('playing');
+    if (seq === this.seq && request === this.playRequest) this.emit('playing');
   }
 
   pause() {
-    if (this.stopped) return;
+    if (this.stopped && !this.waitingToPlay) return;
+    // The old file may still be audible in Swift until open() hands over.
+    this.playRequest++;
+    this.waitingToPlay = false;
     this.commandAt = performance.now();
     this.time = this.currentTime;
     this.stopped = true;
     this.emit('pause');
     OniPlayer.pause().catch(() => {});
+  }
+
+  /** Signing out: even a pending open or a lock-screen resume must leave the
+   * previous user's track behind. */
+  reset() {
+    this.seq++;
+    this.playRequest++;
+    this.waitingToPlay = false;
+    this.stopped = true;
+    this.crossing = false;
+    this.short = false;
+    this.source = '';
+    this.time = 0;
+    this.length = NaN;
+    this.next = { id: '', ext: 'mp3', keep: [] };
+    return OniPlayer.reset({ prefix: filePrefix });
   }
 
   private emit(type: string) {

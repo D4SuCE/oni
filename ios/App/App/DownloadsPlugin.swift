@@ -25,6 +25,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDownloadDel
     public let identifier = "DownloadsPlugin"
     public let jsName = "OniDownloads"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "activate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "enqueue", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "running", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise),
@@ -87,6 +88,10 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDownloadDel
     private var observing = false
 
     /// The count (from the page; moved on here for each file while the page sleeps) and its texts.
+    /// Only this profile owns the visible progress. Files finished in the
+    /// background still belong to the profile stamped on each individual task.
+    private static let profileKey = "oni.downloads.profile"
+    private var currentPrefix = UserDefaults.standard.string(forKey: DownloadsPlugin.profileKey) ?? ""
     private var labels: [String: String] = [:]
     private var title = ""
     private var done = 0
@@ -140,7 +145,33 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDownloadDel
     }
 
     private func emit(_ event: String, _ data: [String: Any]) {
-        (page ?? DownloadsPlugin.shared.page)?.notifyListeners(event, data: data)
+        DispatchQueue.main.async {
+            guard let id = data["id"] as? String, Vault.prefix(of: id) == self.currentPrefix else { return }
+            self.page?.notifyListeners(event, data: data)
+        }
+    }
+
+    /// Main thread. Do not mix the old list's title or count into the next one.
+    private func selectProfile(_ prefix: String) {
+        guard currentPrefix != prefix else { return }
+        clear()
+        total = 0
+        title = ""
+        labels = [:]
+        currentPrefix = prefix
+        UserDefaults.standard.set(prefix, forKey: DownloadsPlugin.profileKey)
+    }
+
+    @objc func activate(_ call: CAPPluginCall) {
+        guard let prefix = call.getString("prefix"), Vault.prefix(of: prefix) == prefix else { return call.reject("invalid profile") }
+        DispatchQueue.main.async {
+            DownloadsPlugin.shared.selectProfile(prefix)
+            call.resolve()
+        }
+    }
+
+    func signedOut(_ prefix: String) {
+        if currentPrefix == prefix { selectProfile("signed-out") }
     }
 
     // MARK: the queue
@@ -202,8 +233,10 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDownloadDel
 
     /// { items: [{ id, url }] } — queued in this order behind what is queued already.
     @objc func enqueue(_ call: CAPPluginCall) {
+        let prefix = call.getString("prefix") ?? ""
         let items = (call.getArray("items", JSObject.self) ?? []).compactMap { item -> [String: String]? in
-            guard let id = item["id"] as? String, let url = item["url"] as? String else { return nil }
+            guard let id = item["id"] as? String, Vault.prefix(of: id) == prefix,
+                  !id.contains("/"), let url = item["url"] as? String else { return nil }
             return ["id": id, "url": url]
         }
         let me = DownloadsPlugin.shared
@@ -218,20 +251,26 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDownloadDel
     /// The ids iOS is fetching or that wait their turn.
     @objc func running(_ call: CAPPluginCall) {
         let me = DownloadsPlugin.shared
+        let prefix = call.getString("prefix") ?? ""
         me.ledger.async {
-            call.resolve(["ids": Array(me.active) + me.waiting.compactMap { $0["id"] }])
+            let ids = Array(me.active) + me.waiting.compactMap { $0["id"] }
+            call.resolve(["ids": ids.filter { Vault.prefix(of: $0) == prefix }])
         }
     }
 
     /// { ids?: [String] } — those, or all.
     @objc func cancel(_ call: CAPPluginCall) {
         let ids = call.getArray("ids", String.self).map(Set.init)
+        let prefix = call.getString("prefix") ?? ""
+        let matches: (String) -> Bool = { id in
+            Vault.prefix(of: id) == prefix && (ids?.contains(id) ?? true)
+        }
         let me = DownloadsPlugin.shared
         me.ledger.async {
-            me.waiting.removeAll { ids == nil || ids!.contains($0["id"] ?? "") }
+            me.waiting.removeAll { matches($0["id"] ?? "") }
             UserDefaults.standard.set(me.waiting, forKey: DownloadsPlugin.waitingKey)
             me.session.getAllTasks { tasks in
-                for task in tasks where ids == nil || ids!.contains(task.taskDescription ?? "") { task.cancel() }
+                for task in tasks where matches(task.taskDescription ?? "") { task.cancel() }
                 call.resolve()
             }
         }
@@ -239,7 +278,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDownloadDel
 
     /// { key } — the library's key, base64.
     @objc func setKey(_ call: CAPPluginCall) {
-        Vault.set(base64: call.getString("key") ?? "")
+        Vault.set(base64: call.getString("key") ?? "", prefix: call.getString("prefix") ?? "")
         call.resolve()
     }
 
@@ -254,7 +293,8 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDownloadDel
         }
         // The file at `location` is gone once this returns: sealed or moved now.
         do {
-            if let key = Vault.key {
+            let prefix = Vault.prefix(of: id)
+            if let key = Vault.key(for: prefix) {
                 let target = DownloadsPlugin.sealed.appendingPathComponent(id + ".oni")
                 try Vault.seal(try Data(contentsOf: location), with: key).write(to: target, options: .atomic)
             } else {
@@ -263,7 +303,9 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDownloadDel
                 try FileManager.default.moveItem(at: location, to: target)
             }
             emit("done", ["id": id])
-            DispatchQueue.main.async { self.advance() }
+            DispatchQueue.main.async {
+                if self.currentPrefix == prefix { self.advance() }
+            }
         } catch {
             emit("failed", ["id": id, "status": 0])
         }
@@ -301,6 +343,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDownloadDel
     @objc func notifications(_ call: CAPPluginCall) {
         let me = DownloadsPlugin.shared
         DispatchQueue.main.async {
+            guard me.currentPrefix == (call.getString("prefix") ?? "") else { return }
             me.labels = ["progress": call.getString("progress") ?? "", "done": call.getString("done") ?? "", "stale": call.getString("stale") ?? ""]
             if me.title.isEmpty { me.title = call.getString("title") ?? "" }
         }
@@ -318,6 +361,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDownloadDel
     @objc func progress(_ call: CAPPluginCall) {
         let me = DownloadsPlugin.shared
         DispatchQueue.main.async {
+            guard me.currentPrefix == (call.getString("prefix") ?? "") else { return call.resolve() }
             me.done = call.getInt("done") ?? me.done
             me.total = call.getInt("total") ?? me.total
             me.title = call.getString("title") ?? me.title
@@ -344,8 +388,14 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDownloadDel
         DispatchQueue.main.async {
             var live = false
             if #available(iOS 16.2, *) { live = me.activity is Activity<DownloadAttributes> }
+            let prefix = me.currentPrefix
+            let done = me.done
+            let total = me.total
+            let activity = live
             me.ledger.async {
-                call.resolve(["activity": live, "done": me.done, "total": me.total, "queued": me.waiting.count, "running": me.active.count])
+                let queued = me.waiting.filter { Vault.prefix(of: $0["id"] ?? "") == prefix }.count
+                let running = me.active.filter { Vault.prefix(of: $0) == prefix }.count
+                call.resolve(["activity": activity, "done": done, "total": total, "queued": queued, "running": running])
             }
         }
     }

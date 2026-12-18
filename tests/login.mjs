@@ -17,10 +17,13 @@ async function signInPage(lang) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'wave-login-'));
   const env = { ...process.env, WAVE_E2E: '1', WAVE_USER_DATA: userData };
   delete env.YANDEX_MUSIC_TOKEN;
+  delete env.ONI_TEST_DISK_TOKEN;
+  env.YANDEX_DISK_TOKEN = 'dummy-personal-token';
   const app = await electron.launch({ args: [root], cwd: root, env });
   try {
     const page = await app.firstWindow();
     await page.waitForSelector('.login-card', { timeout: 30000 });
+    if (await page.evaluate(() => window.wave.hasDiskToken())) throw new Error('Tests inherited the personal Disk token');
     await page.evaluate((l) => localStorage.setItem('ui.lang', l), lang);
     await page.reload();
     await page.waitForSelector('.login-card');

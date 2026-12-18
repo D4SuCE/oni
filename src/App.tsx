@@ -1,32 +1,19 @@
-import { shareUpload } from './ui/share.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WifiOff } from 'lucide-react';
 import { useT } from './i18n.ts';
-import { api, storage, transport } from './api/client.ts';
 import { Spinner } from './components/Common.tsx';
 import { DialogHost } from './components/Dialog.tsx';
 import { TrackSheetHost } from './components/TrackSheet.tsx';
-import { trackMenu } from './components/TrackList.tsx';
-import { addToMine } from './share/mine.ts';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { MenuHost } from './components/Menu.tsx';
 import { NowPlaying } from './components/NowPlaying.tsx';
 import { PlayerBar } from './components/PlayerBar.tsx';
 import { Sidebar, useSidebar } from './components/Sidebar.tsx';
 import { SoundPanel } from './components/SoundPanel.tsx';
-import { eqOutputLevel, levelLift } from './player/eq.ts';
-import { pulseLevel } from './player/pulse.ts';
 import { cx } from './ui/util.ts';
-import { deviceSync, disk, syncNow, useSync } from './sync/index.ts';
-import { disconnect, elsewhereSync, leave, listen, look, publish, useElsewhere } from './sync/elsewhere.ts';
-import { inviteLink, joinRoom, leaveTogether, startTogether, togetherProbe, useTogether } from './together/index.ts';
 import { TuningPanel } from './components/Wave.tsx';
-import { knownOf } from './player/mixing.ts';
-import { audio, automixLast, current, enqueue, next, offline, playLog, playNext, recentPlays, recsFeedback, playTracks, prev, removeAt, restoreSession, setRate, setSleep, setVolume, stats, toggle, toggleShuffle, usePlayer } from './player/player.ts';
-import { setPrivacy } from './player/privacy.ts';
-import { setAiPrefs } from './recs/ai.ts';
+import { current, next, offline, prev, restoreSession, setVolume, toggle, usePlayer } from './player/player.ts';
 import { back, historyStep, init, navigate, toast, toggleLike, useApp } from './store.ts';
-import { findMix } from './recs/index.ts';
 import { AlbumView } from './views/Album.tsx';
 import { ArtistView } from './views/Artist.tsx';
 import { HistoryView } from './views/History.tsx';
@@ -41,15 +28,8 @@ import { SharedView } from './views/Shared.tsx';
 import { BackupView } from './views/Backup.tsx';
 import { SettingsView } from './views/Settings.tsx';
 import { isIos } from './ui/platform.ts';
-import { ownToKeep } from './ui/ownOffline.ts';
-import { leadingSilence } from './player/silence.ts';
 import { useSwipeBack } from './ui/swipe.ts';
-import { downloadShared, keepGoneDownloads, useCover } from './ui/offline.ts';
-import { readMark, withMark } from './share/mark.ts';
-import { keepUploads, restoreLikes, restorePlaylist, snapshot, toDownload } from './backup/backup.ts';
-import { round as shareRound, useShare } from './share/owner.ts';
-import { asTrack, readShared, sweepLinks, trackByLink } from './share/shared.ts';
-import { linkUrl } from './together/disk.ts';
+import { useCover } from './ui/offline.ts';
 
 /** Blurred cover of the current track behind everything, cross-faded between tracks. */
 function Backdrop() {
@@ -82,8 +62,8 @@ function useShortcuts() {
         e.preventDefault();
         return historyStep(e.key === 'ArrowLeft' ? 'back' : 'forward');
       }
-      const el = e.target as HTMLElement;
-      if (el.closest('input, textarea, [contenteditable]') && !(e.ctrlKey && e.key.toLowerCase() === 'f')) return;
+      const el = e.target;
+      if (el instanceof Element && el.closest('input, textarea, [contenteditable]') && !(e.ctrlKey && e.key.toLowerCase() === 'f')) return;
       const ctrl = e.ctrlKey || e.metaKey;
       if (e.code === 'Space' && !ctrl) {
         e.preventDefault();
@@ -200,9 +180,17 @@ export function App() {
   useShortcuts();
 
   useEffect(() => {
-    init();
-    restoreSession();
+    void init();
   }, []);
+
+  useEffect(() => {
+    if (auth !== 'ready') return;
+    // The verified profile owns both playback and local storage maintenance.
+    restoreSession();
+    void offline?.reconcile().then(() => {
+      if (useApp.getState().auth === 'ready') return offline?.sweep();
+    }).catch((e) => console.warn('[downloads]', e));
+  }, [auth]);
 
   // A playback error is an ordinary toast that goes away by itself (it was set straight into the
   // state, past toast()'s timer, and stayed up for good); cleared, so the same error shows again.
@@ -214,7 +202,7 @@ export function App() {
 
   return (
     <div className={cx('app-root', !sidebarOpen && 'sidebar-collapsed')} data-platform={window.wave?.platform}>
-      <Backdrop />
+      {auth === 'ready' && <Backdrop />}
       {auth === 'loading' && (
         <div className="center-fill drag">
           <Spinner />
@@ -252,8 +240,3 @@ export function App() {
     </div>
   );
 }
-
-// Handy for debugging and for the automated UI test.
-Object.assign(window, {
-  __wave: { automix: { last: automixLast, known: knownOf }, backup: { snapshot, restorePlaylist, restoreLikes, keepUploads, keepGoneDownloads, toDownload }, share: { round: shareRound, shareUpload, byLink: (key: string) => trackByLink(linkUrl(key), (r) => transport.request(r)), sweepLinks: (root: string) => sweepLinks(disk, root), useShare, downloadShared, read: (link: string) => readShared(link, (r) => transport.request(r)), asTrack, readMark, withMark, addToMine }, offline, storage, ownToKeep, silence: { leadingSilence }, usePlayer, useApp, audio, api, navigate, recsFeedback, recentPlays, playLog, stats, setPrivacy, setAiPrefs, transport, current, playTracks, setRate, setSleep, setVolume, toggleShuffle, enqueue, playNext, removeAt, toggleLike, trackMenu, findMix, eqOutputLevel, levelLift, pulseLevel, sync: { disk, deviceSync, syncNow, useSync, elsewhere: { look, publish, leave, disconnect, listen, useElsewhere, elsewhereSync } }, together: { startTogether, joinRoom, leaveTogether, inviteLink, useTogether, ...togetherProbe } },
-});

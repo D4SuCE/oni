@@ -4255,7 +4255,7 @@ html.anim-scroll .q-sheet {
 /* The first twelve only (the rest are below the screen): every row of a long list moving at once
    took the iPhone's memory (see fusuma above). */
 html.anim-cascade .card:nth-child(-n + 12),
-html.anim-cascade .track-row:nth-child(-n + 12) {
+html.anim-cascade .track-block:first-child .track-row:nth-child(-n + 12) {
   animation: cascade-in 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes cascade-in {

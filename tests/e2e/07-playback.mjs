@@ -193,16 +193,27 @@ await step('crossfade, the next track slow to load: the old one ends meanwhile, 
     });
     await waitPlaying(0.5);
     await page.waitForFunction(() => Number.isFinite(window.__wave.audio.duration), null, { timeout: 10000 });
-    await page.evaluate(() => {
+    const previous = await page.evaluate(() => {
       window.__slowArmed = true;
-      window.__wave.audio.currentTime = window.__wave.audio.duration - 4.5;
+      const audio = window.__wave.audio;
+      const src = audio.src;
+      audio.currentTime = audio.duration - 4.5;
+      return src;
     });
-    await page.waitForFunction(() => !window.__wave.audio.paused && window.__wave.audio.currentTime > 1 && window.__wave.usePlayer.getState().index > 0, null, { timeout: 20000 });
+    // The queue index changes before the second stream arrives. The first stream
+    // can still report "playing" and a time near its end for several seconds.
+    await page.waitForFunction((src) => {
+      const { audio, usePlayer } = window.__wave;
+      return audio.src !== src && !audio.paused && audio.currentTime > 1 && usePlayer.getState().index > 0;
+    }, previous, { timeout: 20000 });
     await page.waitForTimeout(1500);
     const now = await page.evaluate(() => { const s = window.__wave.usePlayer.getState(); return { index: s.index, id: String(s.queue[s.index]?.id), playing: !window.__wave.audio.paused }; });
     if (now.index !== 1 || now.id !== want || !now.playing) throw new Error(`skipped past the slow track: ${JSON.stringify(now)}`);
   } finally {
-    await page.evaluate(() => window.__restoreStream?.());
+    await page.evaluate(() => {
+      window.__restoreStream?.();
+      delete window.__slowArmed;
+    });
     await page.locator('[data-testid="crossfade"]').fill('0');
     await page.evaluate(() => document.activeElement?.blur());
     await page.evaluate(() => window.__wave.audio.pause());

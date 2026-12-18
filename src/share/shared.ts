@@ -1,6 +1,6 @@
 // Shared uploads (the user, 26.10.2026): a user's own uploaded tracks, which Yandex lets only him
 // play, reach a friend through the user's Yandex Disk. The user's Oni keeps every playlist of his
-// with uploads in it in the "shared" folder of Oni's folder on his Disk — the tracks' files and
+// with public uploads in it in the "published" folder on Disk — the tracks' files and
 // index.json — and opens that folder by a link, kept hidden in his playlists' descriptions
 // (mark.ts). A friend's Oni finds it in a playlist of his, and shows those playlists with the
 // tracks: they play from the Disk, and "+ Mine" puts one into a playlist of the friend's own (as
@@ -11,7 +11,9 @@ import type { Playlist, Track } from '../api/types.ts';
 import { readMark } from './mark.ts';
 
 /** Oni's folder on the Disk: the shared one inside it. */
-export const SHARED = 'shared';
+export const SHARED = 'published';
+/** Earlier versions mixed private backups and public files here. Close it, never republish it. */
+export const LEGACY_SHARED = 'shared';
 export const INDEX = 'index.json';
 
 export interface SharedTrack {
@@ -79,25 +81,39 @@ export interface LinkDisk {
   folders(path: string): Promise<string[]>;
   folder(path: string): Promise<{ name: string }[]>;
   read(path: string): Promise<string>;
+  unpublish?(path: string): Promise<void>;
   remove(path: string): Promise<void>;
 }
 
 /** The links past their time go, the copy of the track with them. A folder whose info cannot be read
  * now stays until a later look; only the owner's Oni can do this, so `trackByLink` also goes by the time. */
-export async function sweepLinks(disk: LinkDisk, root: string, now = Date.now()) {
+export async function sweepLinks(disk: LinkDisk, root: string, now = Date.now(), check = () => {}, revokeAll = false) {
+  const failures: unknown[] = [];
+  let next = Infinity;
   for (const name of await disk.folders(root)) {
+    check();
     const folder = `${root}/${name}`;
     try {
-      // the info goes up first (uploadLink): with none, the link was never made whole
-      if ((await disk.folder(folder)).some((f) => f.name === LINK_INFO)) {
+      // The info goes up before the audio. Missing info means an unfinished copy. If the
+      // request itself failed keep the folder for a retry, without assuming it is expired.
+      if (!revokeAll && (await disk.folder(folder)).some((f) => f.name === LINK_INFO)) {
+        check();
         const until = Number(JSON.parse(await disk.read(`${folder}/${LINK_INFO}`))?.until);
-        if (until > now) continue;
+        if (until > now) {
+          next = Math.min(next, until);
+          continue;
+        }
       }
+      check();
+      await disk.unpublish?.(folder);
+      check();
       await disk.remove(folder);
-    } catch {
-      // no answer, or not read: not a reason to remove it
+    } catch (e) {
+      // The folder itself persists as the retry job. Continue closing the other links.
+      failures.push(e);
     }
   }
+  return { failures, next };
 }
 
 /** The track a link's folder holds. */

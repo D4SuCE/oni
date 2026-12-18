@@ -45,7 +45,8 @@ function fakeDisk() {
       if (!f) throw new Error(`no ${name}`);
       return f.text;
     },
-    async write(name, text) {
+    async write(name, text, overwrite = true) {
+      if (!overwrite && files.has(name)) throw new Error('conflict');
       calls.write++;
       files.set(name, { text, modified: `t${++clock}` });
     },
@@ -153,6 +154,22 @@ await test('History “in this app” shows the other device’s plays among thi
   await pc.sync.pull();
   const list = pc.recent.list();
   assert(list.length === 2 && list[0].track.id === '2' && list[0].device === 'ios' && !list[1].device, JSON.stringify(list.map((p) => [p.track.id, p.device])));
+});
+
+await test('two changes to the phone history within one Disk timestamp reach the PC', async () => {
+  const { disk, files, calls } = fakeDisk();
+  const pc = device('pc', 'electron', disk, () => DAY);
+  const phone = device('phone', 'ios', disk, () => DAY);
+  disk.list = async () => [...files].map(([name, f]) => ({ name, modified: 'same-second', md5: f.modified }));
+  phone.history.record(song(1), 200, true);
+  await send(phone);
+  await pc.sync.pull();
+  phone.history.record(song(2), 200, true);
+  await phone.sync.push();
+  await pc.sync.pull();
+  await pc.sync.pull();
+  assert(pc.history.get('2')?.plays === 1, 'phone update not loaded');
+  assert(calls.read === 2, 'unchanged content was reread');
 });
 
 await test('unchanged, nothing goes up again; unchanged files are not read again', async () => {
@@ -298,6 +315,66 @@ await test('decisions kept before the lists were shared come together on the fir
   phone2.feedback.bringBack('10');
   for (let i = 0; i < 2; i++) for (const d of [pc2, phone2]) { await d.sync.pull(); await d.sync.push(); await d.sync.pull(); }
   assert(!pc2.feedback.isSkipped('10', t), 'the old hidden one not back on the PC');
+});
+
+await test('an unreadable or incompatible own file cannot be overwritten by a new sync', async () => {
+  for (const text of ['{', '{"v":2,"device":{"id":"pc"}}', '{"v":1,"device":{"id":"phone"}}']) {
+    const { disk, files, calls } = fakeDisk();
+    const pc = device('pc', 'electron', disk, () => DAY);
+    files.set(pc.sync.fileName, { text, modified: 'one' });
+    await pc.sync.pull().catch(() => {});
+    await pc.sync.push();
+    assert(!calls.write && files.get(pc.sync.fileName)?.text === text, 'overwrote the unknown own file');
+    files.delete(pc.sync.fileName);
+    assert(await send(pc), 'must retry reading after recovery');
+  }
+});
+
+await test('a disconnect while reading cancels a late restore and the following push', async () => {
+  const { disk, calls } = fakeDisk();
+  const pc = device('pc', 'electron', disk, () => DAY);
+  const pending = pc.sync.pull();
+  pc.sync.clear();
+  await pending;
+  await pc.sync.push();
+  assert(calls.write === 0, 'old round wrote to Disk');
+});
+
+await test('a missing list entry cannot authorize overwriting existing history', async () => {
+  const { disk, files } = fakeDisk();
+  const pc = device('pc', 'electron', disk, () => DAY);
+  await pc.sync.pull();
+  const original = device('pc', 'electron', disk, () => DAY);
+  original.history.record(song(6), 200, true);
+  await send(original);
+  const old = files.get(pc.sync.fileName)!.text;
+  await pc.sync.push().catch(() => {});
+  assert(files.get(pc.sync.fileName)?.text === old, 'overwrote a file created after listing');
+  await send(pc);
+  assert(pc.history.get('6')?.plays === 1, 'did not restore the conflicting file');
+});
+
+await test('a second push cannot be lost behind an earlier slow one', async () => {
+  const { disk, files } = fakeDisk();
+  const pc = device('pc', 'electron', disk, () => DAY);
+  await pc.sync.pull();
+  const write = disk.write;
+  const slow = Promise.withResolvers<void>();
+  let first = true;
+  disk.write = async (...args) => {
+    if (first) {
+      first = false;
+      await slow.promise;
+    }
+    await write(...args);
+  };
+  const old = pc.sync.push();
+  await Promise.resolve();
+  pc.history.record(song(7), 200, true);
+  const recent = pc.sync.push();
+  slow.resolve();
+  await Promise.all([old, recent]);
+  assert(JSON.parse(files.get(pc.sync.fileName)!.text).history['7'], 'only the old version reached Disk');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

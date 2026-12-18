@@ -185,16 +185,18 @@ export { savedList };
 export function useCover(track: Track | undefined, size: number) {
   const offlineNow = useApp((s) => s.offline);
   const id = track ? String(track.id) : '';
-  const [local, setLocal] = useState<{ id: string; url: string } | null>(null);
+  const available = useOfflineVersion(() => offlineNow && Boolean(offline?.entry(id)?.cover));
+  const [local, setLocal] = useState<{ id: string; url: string; signal: AbortSignal } | null>(null);
   useEffect(() => {
-    if (!offlineNow || !id || !offline?.entry(id)?.cover) return;
-    let alive = true;
-    offline.coverUrl(id).then((url) => alive && url && setLocal({ id, url }));
-    return () => {
-      alive = false;
-    };
-  }, [offlineNow, id]);
-  return offlineNow && local?.id === id ? local.url : trackCover(track, size);
+    if (!available || !offline) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    offline.coverUrl(id, signal).then((url) => {
+      if (!signal.aborted && url) setLocal({ id, url, signal });
+    });
+    return () => controller.abort();
+  }, [available, id]);
+  return available && local?.id === id && !local.signal.aborted ? local.url : trackCover(track, size);
 }
 
 /**

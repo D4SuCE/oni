@@ -102,6 +102,18 @@ function normalizeIds(value: unknown): void {
   }
 }
 
+// Never turn missing identifiers into the literal string "undefined" in a backup, a
+// removal request or the list of uploads allowed into the public folder.
+function validId(id: unknown) {
+  return typeof id === 'string' ? Boolean(id.trim()) && !['null', 'undefined'].includes(id) : Number.isSafeInteger(id);
+}
+
+function libraryTracks(result: { library?: { tracks?: { id: string | number; albumId?: number; timestamp?: string }[] } }) {
+  const tracks = result?.library?.tracks;
+  if (!Array.isArray(tracks) || tracks.some((t) => !validId(t?.id))) throw new Error('Invalid library response');
+  return tracks;
+}
+
 const chunk = <T,>(arr: T[], size: number) =>
   Array.from({ length: Math.ceil(arr.length / size) }, (_, i) => arr.slice(i * size, i * size + size));
 
@@ -188,6 +200,7 @@ export class YandexMusic {
         timer = setTimeout(() => reject(new NetworkError(tr().errors.accountTimeout)), timeoutMs);
       }),
     ])).finally(() => clearTimeout(timer));
+    if (!r?.account || !/^\d+$/.test(String(r.account.uid))) throw new Error('Invalid account response');
     this.me = {
       uid: r.account.uid,
       login: r.account.login,
@@ -370,18 +383,18 @@ export class YandexMusic {
 
   async likedTrackKeys(): Promise<string[]> {
     const r = await this.call<any>(`/users/${await this.uid()}/likes/tracks`);
-    return r.library.tracks.map((t: any) => (t.albumId ? `${t.id}:${t.albumId}` : String(t.id)));
+    return libraryTracks(r).map((t) => (t.albumId ? `${t.id}:${t.albumId}` : String(t.id)));
   }
 
   /** The liked tracks' keys with the date of each like (ms), newest first. */
   async likedTrackDates(): Promise<{ key: string; at: number }[]> {
     const r = await this.call<any>(`/users/${await this.uid()}/likes/tracks`);
-    return r.library.tracks.map((t: any) => ({ key: t.albumId ? `${t.id}:${t.albumId}` : String(t.id), at: Date.parse(t.timestamp) || 0 }));
+    return libraryTracks(r).map((t) => ({ key: t.albumId ? `${t.id}:${t.albumId}` : String(t.id), at: Date.parse(t.timestamp ?? '') || 0 }));
   }
 
   async dislikedTrackIds(): Promise<string[]> {
     const r = await this.call<any>(`/users/${await this.uid()}/dislikes/tracks`);
-    return r.library.tracks.map((t: any) => String(t.id));
+    return libraryTracks(r).map((t) => String(t.id));
   }
 
   async setLiked(keys: string[], liked: boolean) {
@@ -422,7 +435,11 @@ export class YandexMusic {
   }
 
   async playlists(): Promise<Playlist[]> {
-    return this.call<Playlist[]>(`/users/${await this.uid()}/playlists/list`);
+    const lists = await this.call<Playlist[]>(`/users/${await this.uid()}/playlists/list`);
+    if (!Array.isArray(lists) || lists.some((p) => !validId(p?.uid) || !validId(p.kind) || typeof p.title !== 'string')) {
+      throw new Error('Invalid playlists response');
+    }
+    return lists;
   }
 
   /** Someone else's own playlists (their open ones). */
@@ -443,8 +460,22 @@ export class YandexMusic {
   }
 
   /** `rich`: with every track in it; without, ids only (a big list's tracks then come by `tracks`). */
-  playlist(uid: number | string, kind: number | string, rich = true) {
-    return this.call<Playlist>(`/users/${uid}/playlists/${kind}`, { query: { 'rich-tracks': rich } });
+  private async playlistData(uid: number | string, kind: number | string, rich: boolean) {
+    const pl = await this.call<Playlist>(`/users/${uid}/playlists/${kind}`, { query: { 'rich-tracks': rich } });
+    // Public links may name the owner by login. Numeric owner ids must match exactly.
+    if (!pl || (pl.uid != null && /^\d+$/.test(String(uid)) && String(pl.uid) !== String(uid)) ||
+        String(pl.kind) !== String(kind) || (!Array.isArray(pl.tracks) ? pl.trackCount !== 0 : pl.tracks.some((row) => !validId(row?.id)))) {
+      throw new Error('Invalid playlist contents');
+    }
+    return pl;
+  }
+
+  async playlist(uid: number | string, kind: number | string, rich = true) {
+    const pl = await this.playlistData(uid, kind, rich);
+    if (!validId(pl.uid) || !Number.isSafeInteger(pl.trackCount) || pl.trackCount < 0) {
+      throw new Error('Invalid playlist response');
+    }
+    return pl;
   }
 
   async createPlaylist(title: string): Promise<Playlist> {
@@ -600,16 +631,19 @@ export class YandexMusic {
   // ------------------------------------------------------------------ upload
 
   /** Uploads a local audio file into one of the user's playlists (processed by Yandex asynchronously). */
-  async upload(file: { name: string; data: ArrayBuffer }, pl: Playlist, wait = (ms: number) => new Promise((r) => setTimeout(r, ms))) {
+  async upload(file: { name: string; data: ArrayBuffer }, pl: Playlist, wait = (ms: number) => new Promise((r) => setTimeout(r, ms)), check = () => {}) {
+    check();
     const uid = await this.uid();
     // The upload server not answering in time (HTTP 504 — the user, through a VPN, 27.10.2026) or
     // not reached: the file may have gone in all the same, so the playlist is looked at for its
     // track for half a minute before it goes up again, through another server; three tries.
     for (let i = 1; ; i++) {
+      check();
       const target = await this.call<any>('/loader/upload-url', {
         method: 'POST',
         query: { uid, 'playlist-id': `${uid}:${pl.kind}`, path: file.name },
       });
+      check();
       if (target.result === 'TOO_MANY_FILES') throw new ApiError(429, tr().playlist.tooManyFiles);
       const id = target['ugc-track-id'] as string | undefined;
       let failed: Error;
@@ -628,8 +662,12 @@ export class YandexMusic {
       }
       if (id) {
         for (let w = 0; w < 6; w++) {
+          check();
           await wait(5000);
-          const now = await this.playlist(pl.uid, pl.kind).catch(() => null);
+          check();
+          // A positive match on the new id suffices even without the full playlist metadata.
+          // Requiring the count here would resubmit a file that already arrived.
+          const now = await this.playlistData(pl.uid, pl.kind, false).catch(() => null);
           if (now?.tracks?.some((x) => String(x.id) === id || String(x.track?.id) === id)) return id;
         }
       }

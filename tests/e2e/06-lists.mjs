@@ -470,8 +470,10 @@ await step('artist catalog: Pause and Resume hold the second track and its posit
   await artistPlay.click();
   await waitArtistQueue(joshua);
   await page.click('[data-testid="next"]');
-  await page.waitForFunction(() => window.__wave.usePlayer.getState().index === 1);
-  await waitPlaying(2);
+  await page.waitForFunction(() => {
+    const { index, loading, position } = window.__wave.usePlayer.getState();
+    return index === 1 && !loading && position > 2 && !window.__wave.audio.paused;
+  }, null, { timeout: 30000 });
   const position = () => page.evaluate(() => ({
     id: String(window.__wave.current()?.id),
     time: window.__wave.audio.currentTime,
@@ -482,7 +484,7 @@ await step('artist catalog: Pause and Resume hold the second track and its posit
   assert.equal(await page.evaluate(() => window.__wave.audio.paused), true);
   const paused = await position();
   assert.equal(paused.id, before.id);
-  assert.ok(paused.time >= before.time && paused.time - before.time < 1);
+  assert.ok(paused.time >= before.time && paused.time - before.time < 1, `pause position: ${before.time} → ${paused.time}`);
   await artistPlay.click();
   await waitPlaying(paused.time + 0.1);
   assert.equal((await position()).id, before.id);

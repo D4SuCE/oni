@@ -2,17 +2,18 @@
 import { app, page, shot, step, waitPlaying } from './harness.mjs';
 
 await step("shared uploads: a playlist's own uploads go to a folder on Disk opened by a link; read by its link, a track plays from it (a folder of its own, removed again; no marks)", async () => {
-  // The user, 26.10.2026: a friend sees one's own uploads. Needs the Disk (YANDEX_DISK_TOKEN) and an uploaded track.
-  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return console.log('       skipped: no YANDEX_DISK_TOKEN');
+  // The user, 26.10.2026: a friend sees one's own uploads. Needs the Disk (ONI_TEST_DISK_TOKEN) and an uploaded track.
+  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return { skip: 'no ONI_TEST_DISK_TOKEN' };
   const kind = await page.evaluate(async () => {
     const { api } = window.__wave;
     for (const p of await api.playlists()) {
+      if (p.visibility !== 'public') continue;
       const full = await api.playlist(p.uid, p.kind);
-      if ((full.tracks ?? []).some((i) => i.track?.trackSource === 'UGC')) return p.kind;
+      if (full.visibility === 'public' && (full.tracks ?? []).filter((i) => i.track?.trackSource === 'UGC').length >= 2) return p.kind;
     }
     return null;
   });
-  if (kind === null) return console.log('       skipped: no uploads in the account');
+  if (kind === null) return { skip: 'no public playlist with two uploads' };
   const folder = `shared-e2e-${Date.now()}`;
   try {
     // the round, and its folder looked at meanwhile: its index is there before all the files are
@@ -76,7 +77,7 @@ await step("shared uploads: a playlist's own uploads go to a folder on Disk open
       } finally {
         await api.deletePlaylist(made.kind);
       }
-    }, [link, pl.tracks[2]]);
+    }, [link, pl.tracks[2] ?? pl.tracks[1]]);
     if (!mine.got || mine.got[0] !== mine.want[0] || mine.got[1] !== mine.want[1]) throw new Error(`"+ Mine" made ${JSON.stringify(mine)}`);
     console.log(`       "${pl.title}": the index there with ${early.pending} on their way; ${pl.tracks.map((t) => t.title).join(', ')} — played from the Disk, one downloaded, one added to mine as "${mine.got.join(' — ')}"`);
     // a friend's playlist itself: as Yandex gives it to them (no uploads), with the mark — the page shows
@@ -197,24 +198,38 @@ await step("shared uploads: a playlist's own uploads go to a folder on Disk open
 
 await step("shared uploads: Liked goes too, each upload with the place it has in Liked (a folder of its own, removed again; no marks)", async () => {
   // The user, 2.11.2026: a friend's main playlist is one's Liked.
-  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return console.log('       skipped: no YANDEX_DISK_TOKEN');
+  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return { skip: 'no ONI_TEST_DISK_TOKEN' };
   const folder = `shared-e2e-liked-${Date.now()}`;
   try {
     const seen = await page.evaluate(async (f) => {
       const { api, share } = window.__wave;
       // one of them taken for private: it stays out, its uploads too
       const real = await api.playlists();
-      const hidden = String(real[0].kind);
+      const hidden = String(real[0]?.kind);
+      const closed = new Set();
+      const open = new Set();
+      for (const pl of real) {
+        const full = await api.playlist(pl.uid, pl.kind, false);
+        const permitted = String(pl.kind) !== hidden && pl.visibility === 'public' && full.visibility === 'public';
+        for (const row of full.tracks ?? []) (permitted ? open : closed).add(String(row.track?.id ?? row.id));
+      }
+      const blocked = (id) => closed.has(id) && !open.has(id);
       api.playlists = async () => real.map((p) => (String(p.kind) === hidden ? { ...p, visibility: 'private' } : p));
       const link = await share.round({ folder: f, maxTracks: 2, mark: false }).finally(() => delete api.playlists);
       if (!link) return { error: share.useShare.getState().error };
       const index = await share.read(link);
       const liked = index.playlists.find((p) => String(p.kind) === '3');
-      return { liked, hidden: index.playlists.some((p) => String(p.kind) === hidden), ids: (await api.likedTrackKeys()).map((k) => k.split(':')[0]) };
+      const files = await window.__wave.sync.disk.folder(f);
+      if (files.some((x) => blocked(x.name.replace(/\.mp3$/, '')))) throw new Error('private audio was published');
+      const ids = (await api.likedTrackKeys()).map((k) => k.split(':')[0]).filter((id) => !blocked(id));
+      return { liked, hidden: index.playlists.some((p) => String(p.kind) === hidden), ids };
     }, folder);
     if (seen.error) throw new Error(`the round failed: ${seen.error}`);
     if (seen.hidden) throw new Error('a private playlist is in the index');
-    if (!seen.ids.some((id) => !/^\d+$/.test(id))) return console.log('       skipped: no uploads in Liked');
+    if (!seen.ids.some((id) => !/^\d+$/.test(id))) {
+      if (seen.liked) throw new Error('private uploads appeared in Liked');
+      return { skip: 'no shareable uploads in Liked' };
+    }
     if (!seen.liked?.tracks.length) throw new Error('Liked is not in the index');
     for (const x of seen.liked.tracks) {
       const above = seen.ids.slice(0, seen.ids.indexOf(x.id)).filter((id) => /^\d+$/.test(id)).pop() ?? null;
@@ -228,16 +243,19 @@ await step("shared uploads: Liked goes too, each upload with the place it has in
 
 await step("a link to one's own upload: made from the track's menu, it opens in Oni and plays, a friend's track with \"+ Mine\"; a dead link says so (a folder of its own, removed again)", async () => {
   // The user, 2.11.2026: "send him a link to the song, and it opens in Oni".
-  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return console.log('       skipped: no YANDEX_DISK_TOKEN');
+  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return { skip: 'no ONI_TEST_DISK_TOKEN' };
   const t = await page.evaluate(async () => {
     const { api } = window.__wave;
     for (const p of await api.playlists()) {
-      const got = ((await api.playlist(p.uid, p.kind)).tracks ?? []).map((i) => i.track).find((x) => x?.trackSource === 'UGC');
+      if (p.visibility !== 'public') continue;
+      const full = await api.playlist(p.uid, p.kind);
+      if (full.visibility !== 'public') continue;
+      const got = (full.tracks ?? []).map((i) => i.track).find((x) => x?.trackSource === 'UGC');
       if (got) return got;
     }
     return null;
   });
-  if (!t) return console.log('       skipped: no uploads in the account');
+  if (!t) return { skip: 'no public uploads' };
   const root = `links-e2e-${Date.now()}`;
   const clip = await app.evaluate(({ clipboard }) => clipboard.readText());
   try {
@@ -251,7 +269,7 @@ await step("a link to one's own upload: made from the track's menu, it opens in 
     }, [t, root]);
     const url = await app.evaluate(({ clipboard }) => clipboard.readText());
     const key = /^https:\/\/oni-music\.github\.io\/#upload\/([\w-]+)$/.exec(url)?.[1];
-    if (!key) throw new Error(`copied "${url}"; ${await page.locator('[data-testid="toast"]').innerText().catch(() => '')}`);
+    if (!key) throw new Error('No valid upload link on the clipboard');
     // the folder holds this one track, and nothing else is open by it
     const files = await page.evaluate(async ([r, id]) => (await window.__wave.sync.disk.folder(`${r}/${id}`)).map((f) => f.name).sort(), [root, t.id]);
     if (files.join() !== 'info.json,track.mp3') throw new Error(`the folder has ${files.join()}`);
@@ -308,7 +326,7 @@ await step("a link to one's own upload: made from the track's menu, it opens in 
     // a link that leads nowhere
     await app.evaluate(({ app }) => app.emit('second-instance', {}, ['Oni.exe', 'oni://upload/no-such-link-at-all'], ''));
     await page.waitForFunction(() => /Срок этой ссылки/.test(document.querySelector('[data-testid="toast"]')?.textContent ?? ''), null, { timeout: 15000 });
-    console.log(`       "${t.title}": ${url}`);
+    console.log('       temporary link opened and expired');
   } finally {
     await page.evaluate(() => window.__wave.audio.pause());
     await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), clip);
@@ -358,27 +376,32 @@ await step('backup: a snapshot holds the playlists in order and Liked; a playlis
     const again = await page.evaluate((k) => window.__wave.api.playlist(window.__wave.useApp.getState().account.uid, k, false), back.kind);
     if ((again.tracks ?? []).map((i) => String(i.id)).join() !== want.join()) throw new Error(`restored ${JSON.stringify((again.tracks ?? []).map((i) => i.id))}`);
     // a like that is not there now comes back from a copy that had it
-    const free = await page.evaluate((list) => { const l = window.__wave.useApp.getState().liked; return list.find((t) => !l.has(String(t.id))) ?? null; }, chart);
+    const free = await page.evaluate(async (list) => {
+      const current = new Set((await window.__wave.api.likedTrackKeys()).map((k) => k.split(':')[0]));
+      return list.find((t) => !current.has(String(t.id))) ?? null;
+    }, chart);
     if (free) {
       const key = free.albums?.[0]?.id ? `${free.id}:${free.albums[0].id}` : String(free.id);
-      liked = key;
       const n = await page.evaluate((k) => window.__wave.backup.restoreLikes({ v: 1, at: 0, likes: [k], playlists: [] }), key);
       if (n !== 1) throw new Error(`likes restored: ${n}`);
+      // A like already present at restore time belongs to the user. Only undo our own write.
+      liked = key;
     }
     console.log(`       ${copy.playlists.length} playlists, ${copy.likes.length} likes in the copy; a playlist and ${free ? 'a like' : 'no like'} brought back`);
   } finally {
-    if (liked) await page.evaluate((k) => window.__wave.api.setLiked([k], false), liked);
-    for (const k of made) await page.evaluate((kind) => window.__wave.api.deletePlaylist(kind), k);
+    const cleanup = made.map((k) => page.evaluate((kind) => window.__wave.api.deletePlaylist(kind), k));
+    if (liked) cleanup.push(page.evaluate((k) => window.__wave.api.setLiked([k], false), liked));
+    await Promise.all(cleanup);
   }
 });
 
-await step("backup: each device's downloads are listed; own uploads kept as files, each track once beside the shared ones (met again: nothing sent; an old copy's file moved in by Disk); a playlist with an upload comes back (a folder of its own, removed again)", async () => {
+await step("backup: each device's downloads are listed; own uploads kept as files, each track once in a private folder (met again: nothing sent; an old copy's file kept by Disk); a playlist with an upload comes back (a folder of its own, removed again)", async () => {
   // The user, 26.10.2026: "keep the likes, add the downloaded list, and the uploads by playlist as the songs themselves".
   const copy = await page.evaluate(() => window.__wave.backup.snapshot());
   const mine = Object.values(copy.downloads ?? {});
   const have = await page.evaluate(() => window.__wave.offline?.entries().length ?? 0);
   if (mine.length !== 1 || mine[0].tracks.length !== have) throw new Error(`downloads in the copy: ${JSON.stringify(copy.downloads).slice(0, 200)}, ${have} here`);
-  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return console.log(`       ${have} downloads listed; the files skipped: no YANDEX_DISK_TOKEN`);
+  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return { partial: 'no ONI_TEST_DISK_TOKEN' };
   const met = await page.evaluate(async () => {
     const { api } = window.__wave;
     for (const p of await api.playlists()) {
@@ -388,7 +411,7 @@ await step("backup: each device's downloads are listed; own uploads kept as file
     }
     return null;
   });
-  if (!met) return console.log(`       ${have} downloads listed; the files skipped: no uploads in the account`);
+  if (!met) return { partial: 'no uploads in the account' };
   const root = `backup-e2e-${Date.now()}`;
   let made = null;
   try {
@@ -400,23 +423,23 @@ await step("backup: each device's downloads are listed; own uploads kept as file
     // the same tracks again (another playlist, the next day): the same files, nothing new
     const again = await page.evaluate(([m, r, before]) => window.__wave.backup.keepUploads(m.tracks, before, r), [met, root, first]);
     if (JSON.stringify(again) !== JSON.stringify(first)) throw new Error(`again ${JSON.stringify(again)}`);
-    // a copy made before 27.10.2026 kept its file in a folder of its own: Disk moves it in, nothing sent
+    // a copy made before 27.10.2026 kept its file in a folder of its own: Disk copies it, the old path still works
     const t = met.tracks[0];
     const old = `${root}/old/${t.id}.mp3`;
-    const moved = await page.evaluate(async ([tr, r, f, o]) => {
+    const copied = await page.evaluate(async ([tr, r, f, o]) => {
       const { disk } = window.__wave.sync;
       await disk.mkdir(`${r}/old`);
       await disk.copy(f, o);
       const out = await window.__wave.backup.keepUploads([tr], { [tr.id]: { title: tr.title, artists: [], files: [o] } }, `${r}/pool`);
-      return { out, old: (await disk.folder(`${r}/old`)).length, pool: (await disk.folder(`${r}/pool`)).map((x) => x.size) };
+      return { old: (await disk.readBytes(o)).byteLength, current: (await disk.readBytes(out[tr.id].files[0])).byteLength };
     }, [t, root, files[0], old]);
-    if (moved.old !== 0 || moved.pool.length !== 1 || moved.pool[0] !== sizes[0]) throw new Error(`moved ${JSON.stringify(moved)}`);
+    if (copied.old !== sizes[0] || copied.current !== sizes[0]) throw new Error(`copied ${JSON.stringify(copied)}`);
     // a playlist of a copy, its uploads still Yandex's: they come back by their ids, none sent again
     const backup = { v: 1, at: 0, likes: [], playlists: [{ kind: met.kind, title: met.title, tracks: met.tracks.map((t) => ({ id: String(t.id) })) }], uploads: first };
     made = await page.evaluate((b) => window.__wave.backup.restorePlaylist(b, b.playlists[0].kind, 'oni-e2e-backup uploads'), backup);
     const ids = await page.evaluate((k) => window.__wave.api.playlist(window.__wave.useApp.getState().account.uid, k, false).then((p) => (p.tracks ?? []).map((i) => String(i.id))), made.kind);
     if (made.lost || ids.join() !== met.tracks.map((t) => String(t.id)).join()) throw new Error(`restored ${ids}, lost ${made.lost}`);
-    console.log(`       ${have} downloads listed; "${met.title}": ${files.length} own mp3s kept (${sizes.map((n) => Math.round(n / 1024)).join(', ')} KB), once; an old file moved in; brought back`);
+    console.log(`       ${have} downloads listed; "${met.title}": ${files.length} own mp3s kept (${sizes.map((n) => Math.round(n / 1024)).join(', ')} KB), once; an old file copied; brought back`);
   } finally {
     if (made) await page.evaluate((k) => window.__wave.api.deletePlaylist(k), made.kind);
     await page.evaluate((r) => window.__wave.sync.disk.remove(r), root);

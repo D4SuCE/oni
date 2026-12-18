@@ -29,6 +29,7 @@ public class PlayerPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDelegate {
         CAPPluginMethod(name: "fetch", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "play", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pause", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "reset", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "seek", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setEq", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setGain", returnType: CAPPluginReturnPromise),
@@ -518,9 +519,9 @@ public class PlayerPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDelegate {
     }
 
     /// Keeps the cache to the tracks the page still needs (the playing one and those ahead).
-    private func trim(keeping ids: [String]) {
+    private func trim(keeping ids: [String], prefix: String) {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: PlayerPlugin.folder.path)) ?? []
-        for name in names where !ids.contains(where: { name.hasPrefix($0 + ".") }) {
+        for name in names where Vault.prefix(of: name) == prefix && !ids.contains(where: { name.hasPrefix($0 + ".") }) {
             try? FileManager.default.removeItem(at: PlayerPlugin.folder.appendingPathComponent(name))
         }
     }
@@ -537,6 +538,7 @@ public class PlayerPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDelegate {
         }
         let ext = call.getString("ext") ?? "mp3"
         let keep = call.getArray("keep", String.self) ?? [id]
+        let prefix = Vault.prefix(of: id)
         let fade = call.getDouble("fade") ?? 0
         let hint = call.getDouble("duration") ?? 0
         // A crossing to the words: where the new track starts (s), the old one's hold and the new one's fade in (ms).
@@ -564,7 +566,7 @@ public class PlayerPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDelegate {
             self.stream = fetch
             self.durationHint = hint
             if fade > 0 && self.playing { self.cross(into: file, seconds: fade / 1000, from: from, hold: hold, fadeIn: fadeIn) } else { self.begin(file) }
-            self.trim(keeping: keep)
+            self.trim(keeping: keep, prefix: prefix)
             call.resolve(["duration": self.duration])
         }
         let opened: (Result<URL, Error>) -> Void = { [weak self] result in
@@ -585,12 +587,12 @@ public class PlayerPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDelegate {
         if let b64 = call.getString("sealed") {
             // A downloaded track: its sealed file from the library, opened here into the cache the
             // player reads (the page used to decrypt it and send it over as text, a freeze each time).
-            Vault.set(base64: b64)
+            Vault.set(base64: b64, prefix: prefix)
             DispatchQueue.global(qos: .userInitiated).async {
                 let source = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("offline/\(id).oni")
                 let target = self.cached(id, ext)
                 do {
-                    guard let key = Vault.key else { throw CryptoKitError.incorrectKeySize }
+                    guard let key = Vault.key(for: prefix) else { throw CryptoKitError.incorrectKeySize }
                     try Vault.open(try Data(contentsOf: source), with: key).write(to: target, options: .atomic)
                     opened(.success(target))
                 } catch {
@@ -881,6 +883,40 @@ public class PlayerPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDelegate {
         if playing { remotePauseAt = Date() }
         halt("lock-screen")
         return true
+    }
+
+    /// On sign-out a pause alone leaves the file available to the lock screen.
+    /// Invalidate outstanding opens before stopping the nodes and forgetting it.
+    @objc func reset(_ call: CAPPluginCall) {
+        lock.lock()
+        opens += 1
+        lock.unlock()
+        let prefix = call.getString("prefix") ?? ""
+        DispatchQueue.main.async {
+            self.starter?.cancel()
+            self.starter = nil
+            self.resumeAfterCall = false
+            self.takenFromOni = false
+            self.headphonesRecovery?.cancel()
+            self.headphonesRecovery = nil
+            self.generation += 1
+            self.endCross()
+            self.node.stop()
+            self.playing = false
+            self.awakeFor = 0
+            self.fallAsleep()
+            self.stopTimer()
+            self.file = nil
+            self.stream = nil
+            self.pausedAt = 0
+            self.heard = nil
+            self.stalled = false
+            self.endOf = -1
+            self.musicEnd = nil
+            RemotePlugin.clearNowPlaying()
+            DownloadsPlugin.shared.signedOut(prefix)
+            call.resolve()
+        }
     }
 
     @objc func pause(_ call: CAPPluginCall) {

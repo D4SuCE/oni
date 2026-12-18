@@ -5,12 +5,16 @@
 // the user, 25.10.2026). The interface's own small settings ("ui.*") stay in localStorage, read there
 // directly. Without IndexedDB (it failed to open) everything stays in localStorage as before.
 
+import { filePrefix } from './profile.ts';
+
 const DB = 'oni';
 const STORE = 'kv';
 /** Kept in localStorage: read there directly, before anything is loaded (the language, the sidebar, …). */
 const STAYS = (key: string) => key.startsWith('ui.');
 /** Kept only to be quick: made again when gone (let go when localStorage is full). */
-const CACHES = ['recs.v1'];
+const CACHES = [filePrefix + 'recs.v1'];
+// UI choices and the anonymous daily device count belong to this installation.
+const scoped = (key: string) => STAYS(key) || key.startsWith('stats.') && ['stats.off', 'stats.day', 'stats.counts'].includes(key) ? key : filePrefix + key;
 
 let db: IDBDatabase | null = null;
 const memory = new Map<string, string>();
@@ -46,6 +50,18 @@ export const newEntries = (local: [string, string][], known: string[]) => {
  * older Oni's, or a move cut short) moved there first, then removed from localStorage once kept.
  */
 export async function loadStorage() {
+  await restoreDatabase();
+  // The player creates an empty log even on a brand new install. Take this snapshot
+  // before importing any player code so that log cannot be mistaken for another user.
+  hadPersonalData = failed || [
+    'player.playlog.v1', 'player.recent.v1', 'player.session', 'wave.history.v1',
+    'offline.index.v1', 'offline.key.v1', 'app.library.v1', 'import.waiting',
+  ].some((key) => storage.getItem(key) !== null);
+}
+
+let hadPersonalData = false;
+
+async function restoreDatabase() {
   if (typeof indexedDB === 'undefined') return;
   try {
     const opened = await open();
@@ -129,6 +145,7 @@ function writeAgain(key: string, why: unknown) {
 /** Never throws: a broken or full storage must not crash the app. */
 export const storage = {
   getItem(key: string): string | null {
+    key = scoped(key);
     if (db && !STAYS(key)) return memory.get(key) ?? null;
     try {
       return localStorage.getItem(key);
@@ -137,6 +154,7 @@ export const storage = {
     }
   },
   setItem(key: string, value: string) {
+    key = scoped(key);
     if (db && !STAYS(key)) {
       memory.set(key, value);
       write(key);
@@ -162,6 +180,7 @@ export const storage = {
     }
   },
   removeItem(key: string) {
+    key = scoped(key);
     if (db && !STAYS(key)) {
       memory.delete(key);
       write(key);
@@ -172,6 +191,9 @@ export const storage = {
     } catch {
       /* unavailable */
     }
+  },
+  get hadPersonalData() {
+    return hadPersonalData;
   },
   /** Where the data is: 'indexeddb' or 'localstorage' (for the tests). */
   get kind() {
