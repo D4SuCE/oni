@@ -72,6 +72,10 @@ const PENDING = 'share.pending';
 const RETRY = 30_000;
 const POLL = 60_000;
 const SWEEP = 60 * 60_000;
+const RECHECK = 5 * 60_000;
+let checkAtTime = 0;
+let publishedLists = '';
+const signature = (lists: Playlist[]) => JSON.stringify(lists.map((p) => [p.kind, p.visibility, p.revision, p.trackCount]));
 type Decision = { v: 1; uid: string; on: boolean; at: number };
 let account = '';
 let version = 0;
@@ -127,7 +131,8 @@ export function stopSharing() {
   running = null;
   linking.clear();
   again = false;
-  sweepAt = 0;
+  sweepAt = checkAtTime = 0;
+  publishedLists = '';
   useShare.setState({ busy: false, error: null, at: null, done: 0, total: 0, tracks: 0, playlists: 0 });
 }
 
@@ -224,9 +229,10 @@ async function update(full: boolean, check: () => void) {
   }
   check();
   if (pending) storage.removeItem(PENDING);
+  const recheck = Date.now() >= checkAtTime;
   const sync = full || changed || Boolean(was.error);
   if (!desired.on) {
-    if (sync || Date.now() >= sweepAt) {
+    if (sync || recheck || Date.now() >= sweepAt) {
       useShare.setState({ busy: true });
       // Link creation is independent of playlist publication. Close after its last request.
       await Promise.allSettled(linking.values());
@@ -235,12 +241,18 @@ async function update(full: boolean, check: () => void) {
       check();
       useShare.setState({ busy: false, at: null, tracks: 0, playlists: 0, error: null });
       sweepAt = Date.now() + SWEEP;
+      checkAtTime = Date.now() + RECHECK;
     }
     return;
   }
   // Old installations stored private audio in a published folder. Never move or delete it.
-  if (sync) await disk.unpublish(LEGACY_SHARED);
+  if (sync || recheck) await disk.unpublish(LEGACY_SHARED);
   check();
+  // Other clients can close a playlist while this window is open. Compare only the
+  // summary on each periodic check, without re-downloading every track in every list.
+  const outdated = !sync && recheck && signature(await api.playlists()) !== publishedLists;
+  check();
+  if (sync || recheck) checkAtTime = Date.now() + RECHECK;
   let cleanupError: unknown;
   if (Date.now() >= sweepAt || sync) {
     try {
@@ -253,7 +265,7 @@ async function update(full: boolean, check: () => void) {
     }
   }
   check();
-  if (sync) {
+  if (sync || outdated) {
     const link = await round({}, check);
     check();
     if (!link) {
@@ -438,6 +450,7 @@ export async function round(opts: RoundOptions = {}, check = checkAt(version)): 
     }
     await writeIndex(0);
     check();
+    if (!opts.folder) publishedLists = signature(mine);
     useShare.setState({ at: Date.now(), tracks: wanted.size, playlists: shared.length });
     return link;
   } catch (e) {

@@ -32,7 +32,7 @@ export interface DiskFile {
 export interface DiskLike {
   list(folder?: string): Promise<DiskFile[]>;
   read(name: string): Promise<string>;
-  write(name: string, text: string): Promise<void>;
+  write(name: string, text: string, overwrite?: boolean): Promise<void>;
   remove(name: string): Promise<void>;
 }
 

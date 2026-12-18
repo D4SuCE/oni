@@ -511,6 +511,8 @@ const ru = {
     badge: (n: number) => `Вместе · ${n + 1}`,
   },
   settings: {
+    diskChecking: 'Проверяем подключение Диска. Если нет сети, повторим автоматически.',
+    diskMismatch: 'Не удалось подтвердить, что Диск принадлежит этому аккаунту. Подключите свой Диск в настройках.',
     account: 'Аккаунт',
     plus: 'Яндекс Плюс',
     plusActive: 'Плюс активен',
@@ -1345,6 +1347,8 @@ const en: Dict = {
     badge: (n) => `Together · ${n + 1}`,
   },
   settings: {
+    diskChecking: 'Checking your Disk connection. Oni will retry automatically if offline.',
+    diskMismatch: 'Could not verify the Disk owner. Connect your own Yandex Disk in Settings.',
     account: 'Account',
     plus: 'Yandex Plus',
     plusActive: 'Plus is active',

@@ -65,7 +65,19 @@ export async function finalizeRelease(tag, initial, ops, windowsOnly = false) {
         iosError = e;
       }
     }
-    if (initial.isDraft) await ops.publish();
+    if (initial.isDraft) {
+      // The IPA can take minutes. Another version could have gone public meanwhile,
+      // and --latest would replace it before the post-publication check could notice.
+      const current = await ops.current();
+      const versionTag = /^v\d+\.\d+\.\d+$/;
+      if (!versionTag.test(tag) || !versionTag.test(current?.tagName) || current.isDraft || current.isPrerelease) {
+        throw new Error('unable to compare public release versions');
+      }
+      if (current.tagName.localeCompare(tag, 'en', { numeric: true }) >= 0) {
+        throw new Error('refusing to replace ' + current.tagName + ' with ' + tag);
+      }
+      await ops.publish();
+    }
     const latest = await ops.latest();
     if (latest.tagName !== tag || latest.isDraft || latest.isPrerelease) throw new Error(`${tag} is not the latest public release`);
     for (const file of windowsAssets(latest, tag)) await ops.verify(file);

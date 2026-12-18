@@ -12,7 +12,7 @@ import { Sidebar, useSidebar } from './components/Sidebar.tsx';
 import { SoundPanel } from './components/SoundPanel.tsx';
 import { cx } from './ui/util.ts';
 import { TuningPanel } from './components/Wave.tsx';
-import { current, next, prev, restoreSession, setVolume, toggle, usePlayer } from './player/player.ts';
+import { current, next, offline, prev, restoreSession, setVolume, toggle, usePlayer } from './player/player.ts';
 import { back, historyStep, init, navigate, toast, toggleLike, useApp } from './store.ts';
 import { AlbumView } from './views/Album.tsx';
 import { ArtistView } from './views/Artist.tsx';
@@ -180,10 +180,17 @@ export function App() {
   useShortcuts();
 
   useEffect(() => {
-    void init().then(() => {
-      if (useApp.getState().auth === 'ready') restoreSession();
-    });
+    void init();
   }, []);
+
+  useEffect(() => {
+    if (auth !== 'ready') return;
+    // The verified profile owns both playback and local storage maintenance.
+    restoreSession();
+    void offline?.reconcile().then(() => {
+      if (useApp.getState().auth === 'ready') return offline?.sweep();
+    }).catch((e) => console.warn('[downloads]', e));
+  }, [auth]);
 
   // A playback error is an ordinary toast that goes away by itself (it was set straight into the
   // state, past toast()'s timer, and stayed up for good); cleared, so the same error shows again.

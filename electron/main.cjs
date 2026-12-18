@@ -247,7 +247,7 @@ function createWindow() {
   mainWindow.on('unresponsive', () => writeLog('warn', 'renderer', 'window is not responding'));
   desktop.keepHome(mainWindow.webContents);
   if (process.env.VITE_DEV_URL) mainWindow.loadURL(process.env.VITE_DEV_URL);
-  else mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  else mainWindow.loadFile(desktop.renderer);
 }
 
 /**

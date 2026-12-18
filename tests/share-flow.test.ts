@@ -299,3 +299,24 @@ test('consolidation only copies an earlier playlist archive, including in an iso
   assert.equal(await disk.read(out.one.files[0]), 'kept original');
   assert.equal(files.get('recovery/old/one.mp3'), 'kept original');
 });
+
+test('periodic polling sees visibility changes made elsewhere and closes a re-opened legacy folder', async () => {
+  const timeout = globalThis.setTimeout;
+  let poll;
+  globalThis.setTimeout = ((fn) => { poll = fn; return 42; }) as typeof setTimeout;
+  const now = Date.now;
+  try {
+    await start();
+    assert(files.has('published/public.mp3'));
+    published.add('shared');
+    api.playlists = async () => (await realApi.playlists()).map((pl) => ({ ...pl, visibility: 'private' }));
+    Date.now = () => now() + 61 * 60_000;
+    await poll();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert(!published.has('shared'), 'legacy folder still public');
+    assert(!files.has('published/public.mp3'), 'private upload still public');
+  } finally {
+    Date.now = now;
+    globalThis.setTimeout = timeout;
+  }
+});

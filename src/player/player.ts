@@ -150,8 +150,6 @@ export const downloadLog = new DownloadLog(storage, typeof __APP_VERSION__ === '
 /** The iPhone's plays, pauses and what iOS said of other apps' sound (soundLog.ts); goes to Disk the same way. */
 export const soundLog = new SoundLog(storage, typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '');
 if (isIos) OniPlayer.addListener('sound', (e) => soundLog.add(e)).catch(() => {});
-// The room rules (Settings → Downloads) once the files are counted; the track playing is kept.
-offline?.reconcile().then(() => offline!.sweep()).catch(() => {});
 if (offline) offline.pin = (id) => String(current()?.id) === id;
 
 /** No network (set by the app store): only downloaded tracks can play, the rest are skipped at once. */
@@ -1010,13 +1008,27 @@ export const playable = (t: Track) => t.available !== false || Boolean(offline?.
 /** Playable now: available, and with no network downloaded. */
 const canPlay = (t: Track) => playable(t) && (!offlineMode || Boolean(offline?.has(t.id)));
 
+// Shuffle matches each row to its original position by object identity. A playlist
+// can reuse one Track object for multiple rows. Separate them before ListQueue
+// remembers the unedited order, so toggling shuffle alone never counts as an edit.
+function playableRows(tracks: Track[]) {
+  const seen = new Set<Track>();
+  const rows: Track[] = [];
+  for (const t of tracks) {
+    if (!canPlay(t)) continue;
+    rows.push(seen.has(t) ? { ...t } : t);
+    seen.add(t);
+  }
+  return rows;
+}
+
 /** A list still coming in parts (a big playlist, ui/listLoader.ts): its later tracks join the
  * queue as they come, if it is what plays, in its order (not shuffled). */
 export function extendList(list: string, tracks: Track[]) {
   if (elsewhere) return elsewhere.send('extendList', [list, keysForRemote(tracks)]);
   const s = get();
   if (listKeyOf(s.source) !== list) return;
-  const extended = listQueue?.extend(s.queue, s.index, tracks.filter(canPlay));
+  const extended = listQueue?.extend(s.queue, s.index, playableRows(tracks));
   if (!extended) return;
   if (s.shuffle && unshuffled) {
     // Preserve the order already chosen, including “Play next”. Only the new
@@ -1034,7 +1046,7 @@ async function startList(tracks: Track[], start: number, title: string, from?: P
   elsewhere?.leave();
   // With no network only the downloaded ones, in the list's order; a pick that is not downloaded
   // starts the next one that is.
-  const playable = tracks.filter(canPlay);
+  const playable = playableRows(tracks);
   if (!playable.length) {
     set({ error: offlineMode ? tr().downloads.nothingHere : tr().player.cantPlay(title) });
     return;
@@ -1325,14 +1337,15 @@ export function toggleShuffle() {
 
 export function playNext(t: Track) {
   if (elsewhere) return elsewhere.send('playNext', [t]);
+  const entry = { ...t };
   set((s) => {
     const queue = [...s.queue];
-    queue.splice(s.index + 1, 0, t);
+    queue.splice(s.index + 1, 0, entry);
     return { queue };
   });
   if (unshuffled) {
     const at = unshuffled.indexOf(get().queue[get().index]);
-    unshuffled = [...unshuffled.slice(0, at + 1), t, ...unshuffled.slice(at + 1)];
+    unshuffled = [...unshuffled.slice(0, at + 1), entry, ...unshuffled.slice(at + 1)];
   }
   if (get().index < 0) loadAt(0);
   else shared({});
@@ -1341,8 +1354,9 @@ export function playNext(t: Track) {
 
 export function enqueue(t: Track) {
   if (elsewhere) return elsewhere.send('enqueue', [t]);
-  set((s) => ({ queue: [...s.queue, t] }));
-  if (unshuffled) unshuffled = [...unshuffled, t];
+  const entry = { ...t };
+  set((s) => ({ queue: [...s.queue, entry] }));
+  if (unshuffled) unshuffled = [...unshuffled, entry];
   if (get().index < 0) loadAt(0);
   else shared({});
 }
@@ -1386,9 +1400,14 @@ export function dropFromQueue(trackId: string) {
     next(true);
     return;
   }
-  const queue = s.queue.filter((t) => t.id !== trackId);
+  let index = s.index;
+  const queue = s.queue.filter((t, i) => {
+    if (t.id !== trackId) return true;
+    if (i < s.index) index--;
+    return false;
+  });
   if (unshuffled) unshuffled = unshuffled.filter((t) => t.id !== trackId);
-  set({ queue, index: cur ? queue.indexOf(cur) : -1 });
+  set({ queue, index });
   shared({});
 }
 
@@ -1523,7 +1542,8 @@ audio.addEventListener('ended', () => {
   next(false);
 });
 audio.addEventListener('error', () => {
-  if (!audio.src || !current() || elsewhere) return;
+  // Until the new source is assigned, an error still belongs to the previous file.
+  if (!audio.src || !current() || elsewhere || opening?.assigned === false) return;
   const t = current()!;
   // Signed stream URLs expire: one more try with a fresh one. Once: the fresh one is in `prefetched`
   // too, and going by that alone a file that will not load asked for addresses for ever, the player

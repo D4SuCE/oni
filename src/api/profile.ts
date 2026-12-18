@@ -24,12 +24,14 @@ export const belongsToProfile = (name: string, prefix = filePrefix) =>
 
 // No rewriting or moving existing files. The cache from before the update is evidence
 // of the original account even if the currently presented token belongs to another one.
-export function selectProfile(uid: number | string, cachedUid?: number | string) {
+export function selectProfile(uid: number | string, cachedUid?: number | string, protectLegacy = false) {
   const next = String(uid);
   if (!UID.test(next)) throw new Error('Invalid account id');
   let original = read(OWNER);
-  if (!UID.test(original)) {
-    original = UID.test(String(cachedUid)) ? String(cachedUid) : next;
+  if (original !== 'unclaimed' && !UID.test(original)) {
+    // Older versions removed the account id on logout while retaining audio and history.
+    // No new sign-in can establish who owned those files. Keep them intact, out of view.
+    original = UID.test(String(cachedUid)) ? String(cachedUid) : protectLegacy ? 'unclaimed' : next;
     localStorage.setItem(OWNER, original);
   }
   if (read(ACTIVE) !== next) localStorage.setItem(ACTIVE, next);

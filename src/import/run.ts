@@ -64,24 +64,40 @@ interface PendingImport {
   selection: string;
 }
 
-export async function createFrom(title: string, rows: Row[], videos = false): Promise<Playlist> {
-  const account = await api.account();
-  const tracks = rows.map((r) => r.chosen).filter((t): t is Track => Boolean(t));
-  const selection = JSON.stringify([title, videos, rows.map((r) => r.chosen ? [r.chosen.id, r.chosen.albums?.[0]?.id] : r.src)]);
-  let pending: PendingImport | null = null;
+function pendingImports(): PendingImport[] {
   try {
-    pending = JSON.parse(storage.getItem(PENDING) || 'null');
+    const saved = JSON.parse(storage.getItem(PENDING) || '[]');
+    if (!Array.isArray(saved) || !saved.every((item) => item?.uid && item.kind != null && typeof item.selection === 'string')) throw new Error();
+    return saved;
   } catch {
     // A corrupt checkpoint cannot safely identify a playlist to append to.
     throw new Error(tr().transfer.importConflict);
   }
+}
+
+const importing = new Map<string, Promise<Playlist>>();
+export async function createFrom(title: string, rows: Row[], videos = false): Promise<Playlist> {
+  const account = await api.account();
+  const tracks = rows.map((r) => r.chosen).filter((t): t is Track => Boolean(t));
+  const selection = JSON.stringify([title, videos, rows.map((r) => r.chosen ? [r.chosen.id, r.chosen.albums?.[0]?.id] : r.src)]);
+  const id = JSON.stringify([account.uid, selection]);
+  const active = importing.get(id);
+  if (active) return active;
+  const job = resumeImport(account.uid, title, rows, videos, selection, tracks).finally(() => importing.delete(id));
+  importing.set(id, job);
+  return job;
+}
+
+async function resumeImport(uid: number, title: string, rows: Row[], videos: boolean, selection: string, tracks: Track[]) {
+  const matches = (entry: PendingImport) => String(entry.uid) === String(uid) && entry.selection === selection;
+  const pending = pendingImports().find(matches);
   let pl: Playlist;
   let start = 0;
-  if (pending?.uid === account.uid && pending.selection === selection) {
+  if (pending) {
     // The last request may have committed even if the response was lost.
     pl = await api.playlist(pending.uid, pending.kind, false);
-    const existing = pl.tracks;
-    if (!existing || pl.title !== title || (pl.trackCount != null && pl.trackCount !== existing.length) ||
+    const existing = pl.tracks ?? [];
+    if (pl.title !== title || (pl.trackCount != null && pl.trackCount !== existing.length) ||
         existing.some((item, i) => {
           const t = tracks[i];
           const album = t?.albums?.[0]?.id;
@@ -90,12 +106,14 @@ export async function createFrom(title: string, rows: Row[], videos = false): Pr
     start = existing.length;
   } else {
     pl = await api.createPlaylist(title);
-    storage.setItem(PENDING, JSON.stringify({ uid: account.uid, kind: pl.kind, selection }));
+    storage.setItem(PENDING, JSON.stringify([...pendingImports(), { uid, kind: pl.kind, selection }]));
   }
   for (let i = start; i < tracks.length; i += BATCH) pl = await api.addToPlaylist(pl, tracks.slice(i, i + BATCH), i);
   const missing = rows.filter((r) => !r.chosen).map((r) => r.src);
   if (missing.length) wait(pl, missing, videos);
-  storage.removeItem(PENDING);
+  const left = pendingImports().filter((entry) => !matches(entry));
+  if (left.length) storage.setItem(PENDING, JSON.stringify(left));
+  else storage.removeItem(PENDING);
   return pl;
 }
 
@@ -136,8 +154,10 @@ function wait(pl: Playlist, tracks: SourceTrack[], videos = false) {
  */
 export async function checkWaiting(now = Date.now()): Promise<Map<string, number> | null> {
   const account = await api.account();
-  const list = waiting().filter((w) => String(w.playlist.uid) === String(account.uid) && now - w.since < GIVE_UP);
-  if (!list.length) return save(list), null;
+  const initial = waiting();
+  const list = initial.filter((w) => String(w.playlist.uid) === String(account.uid) && now - w.since < GIVE_UP);
+  const other = initial.filter((w) => String(w.playlist.uid) !== String(account.uid));
+  if (!list.length) return save(other), null;
   if (now - Number(storage.getItem(CHECKED) || 0) < DAY) return null;
   storage.setItem(CHECKED, String(now));
   const added = new Map<string, number>();
@@ -162,6 +182,7 @@ export async function checkWaiting(now = Date.now()): Promise<Map<string, number
       left.push(...items.map((x) => x.w));
     }
   }
-  save(left);
+  // wait() only appends. Keep tracks queued during these asynchronous searches.
+  save([...other, ...left, ...waiting().slice(initial.length)]);
   return added;
 }

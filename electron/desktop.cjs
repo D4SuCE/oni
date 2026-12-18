@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const discord = require('./discord.cjs');
 
+// Test runs must never leave the automation bridge in the directory packaged for Windows.
+const renderer = path.join(__dirname, '..', !app.isPackaged && process.env.WAVE_E2E === '1' ? 'dist-e2e' : 'dist', 'index.html');
 const asset = (name) => path.join(__dirname, 'assets', name);
 
 /**
@@ -243,7 +245,7 @@ function openMini() {
   });
   keepHome(mini.webContents);
   if (process.env.VITE_DEV_URL) mini.loadURL(`${process.env.VITE_DEV_URL}#mini`);
-  else mini.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), { hash: 'mini' });
+  else mini.loadFile(renderer, { hash: 'mini' });
   const self = mini;
   const notShown = setTimeout(() => self === mini && closeMini('did not show up'), MINI_SHOW_TIMEOUT);
   mini.once('ready-to-show', () => {
@@ -329,4 +331,4 @@ ipcMain.on('wave:shell:close-to-tray', (_e, enabled) => {
 /** For tests: whether the tray icon is there. */
 const hasTray = () => Boolean(tray);
 
-module.exports = { windowBounds, keepHome, attachWindow, showWindow, openMini, asset, setLogger, hasTray, startedHidden, command };
+module.exports = { renderer, windowBounds, keepHome, attachWindow, showWindow, openMini, asset, setLogger, hasTray, startedHidden, command };

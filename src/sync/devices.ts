@@ -57,6 +57,8 @@ export class DeviceSync {
    * then nothing is sent: what is here may be less than the file there (the user, 25.10.2026: the
    * phone's storage lost a night of plays, Oni started anew and sent the rest over the file). */
   private restored = false;
+  private exists = false;
+  private writing: Promise<void> = Promise.resolve();
   private generation = 0;
 
   private disk: DiskLike;
@@ -81,15 +83,31 @@ export class DeviceSync {
   }
 
   /** Sends this device's file if anything changed since the last time; true when sent. */
-  async push(): Promise<boolean> {
-    if (!this.restored) return false;
+  push(): Promise<boolean> {
+    if (!this.restored) return Promise.resolve(false);
+    // A visibility event can race a scheduled sync. Take the next snapshot only
+    // when the previous write has settled, and never write across a disconnect.
+    const generation = this.generation;
+    const job = this.writing.then(() => this.send(generation));
+    this.writing = job.then(() => {}, () => {});
+    return job;
+  }
+
+  private async send(generation: number) {
+    if (!this.restored || generation !== this.generation) return false;
     const body = { history: this.shared.history.own(), log: this.shared.playLog.own(), recent: this.shared.recent.own(), feedback: this.shared.feedback?.own(), downloads: this.shared.downloads?.own(), sounds: this.shared.sounds?.own() };
     const key = JSON.stringify(body);
     if (key === this.sent) return false;
     const file: DeviceFile = { v: 1, device: this.device, at: this.now(), ...body };
-    const generation = this.generation;
-    await this.disk.write(this.fileName, JSON.stringify(file));
+    try {
+      // A stale listing or a file created since pull() is not permission to overwrite it.
+      await this.disk.write(this.fileName, JSON.stringify(file), this.exists);
+    } catch (e) {
+      if (!this.exists && generation === this.generation) this.restored = false;
+      throw e;
+    }
     if (generation !== this.generation) return false;
+    this.exists = true;
     this.sent = key;
     return true;
   }
@@ -136,6 +154,7 @@ export class DeviceSync {
       this.shared.recent.restore(file.recent);
       if (file.feedback) this.shared.feedback?.setRemote([file.feedback]);
     }
+    this.exists = exists;
     this.restored = true;
   }
 
@@ -145,6 +164,8 @@ export class DeviceSync {
     this.theirs.clear();
     this.sent = '';
     this.restored = false;
+    this.exists = false;
+    this.writing = Promise.resolve();
     this.apply();
   }
 

@@ -157,13 +157,20 @@ export async function init(freshLogin = false) {
     if (session !== started) return;
     if (!signedIn) return set({ auth: 'login' });
     const previous = loadJson<Account | null>(ACCOUNT_CACHE, null);
+    if (previous?.uid && !selectProfile(previous.uid, previous.uid)) {
+      // Remember the original owner before even an offline start can reach Settings → Log out.
+      window.location.reload();
+      return;
+    }
     cached = freshLogin ? null : previous;
     if (cached && !navigator.onLine) return goOffline(cached);
     const account = await api.account(true, cached ? 5_000 : 20_000);
     if (session !== started) return;
     // A successful network reply supersedes the cached identity, even if persisting it fails.
     cached = null;
-    if (!selectProfile(account.uid, previous?.uid)) {
+    const protectLegacy = freshLogin || ['player.playlog.v1', 'wave.history.v1', 'offline.index.v1', 'app.library.v1']
+      .some((key) => storage.getItem(key) !== null);
+    if (!selectProfile(account.uid, previous?.uid, protectLegacy)) {
       // The player, history, import queue and recommendation caches are page singletons.
       // Re-create them together, never partially re-use the old account's instances.
       await Promise.all([disconnectDisk(), resetPlayback()]);
@@ -175,7 +182,7 @@ export async function init(freshLogin = false) {
     setOfflineMode(false);
     showKeptLibrary();
     void refreshLibrary();
-    startOnline(account, previous?.uid);
+    startOnline(account);
   } catch (e) {
     if (session !== started) return;
     if (!signInRefused(e) && cached) return goOffline(cached);
@@ -185,14 +192,14 @@ export async function init(freshLogin = false) {
 }
 
 let startedOnline = false;
-function startOnline(account: Account, previous?: number) {
+function startOnline(account: Account) {
   if (startedOnline) return;
   const started = session;
   startedOnline = true;
   set({ onlineStarted: true });
   tellPlus(account);
   warmWave();
-  void startSync(account.uid, toast, previous).then(async () => {
+  void startSync(account.uid, toast).then(async () => {
     if (started !== session) return;
     if (sessionStorage.getItem('oni.connectDisk')) {
       sessionStorage.removeItem('oni.connectDisk');
@@ -300,7 +307,7 @@ async function reconnect() {
   set({ offline: false, account });
   setOfflineMode(false);
   refreshLibrary();
-  startOnline(account, previous);
+  startOnline(account);
   toast(tr().downloads.backOnline);
 }
 
@@ -330,7 +337,12 @@ export async function logout() {
   try {
     // Drop both authorizations before allowing another sign-in. A new page also
     // discards listeners, pending requests and in-memory state of this session.
-    await Promise.all([disconnectDisk(), transport.setToken(null), resetPlayback()]);
+    await Promise.all([
+      disconnectDisk(),
+      transport.setToken(null),
+      resetPlayback(),
+      import('./together/index.ts').then((room) => room.leaveTogether()).catch((e) => console.warn('[room]', e)),
+    ]);
     storage.removeItem(LIBRARY_CACHE);
     storage.removeItem(ACCOUNT_CACHE);
     set({ ...useApp.getInitialState(), auth: 'login' });

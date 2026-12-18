@@ -5,7 +5,8 @@
 
 import { create } from 'zustand';
 import { storage, transport } from '../api/client.ts';
-import { useLang } from '../i18n.ts';
+import { tr, useLang } from '../i18n.ts';
+import { INDEX, LEGACY_SHARED } from '../share/shared.ts';
 import { downloadLog, history, playLog, recentPlays, recsFeedback, soundLog, useRecent } from '../player/player.ts';
 import { DeviceSync, type Device } from './devices.ts';
 import { DiskAuthError, YandexDisk } from './disk.ts';
@@ -135,31 +136,92 @@ function stop() {
   deviceSync.clear();
 }
 
-export async function startSync(account: number, message: typeof notify, previous?: number) {
+/** The cached Music UID says nothing about a saved Disk token. Older versions could leave
+ * the token behind at logout. Only an explicit authorization may establish a new binding. */
+async function confirmsOwner(session: number, explicit: boolean) {
+  const local = storage.getItem(BINDING);
+  if (!explicit && local && local !== uid) return false;
+  const policy = await disk.readOptional('sharing.json');
+  if (session !== generation) return false;
+  const legacy = policy === null ? await disk.readOptional(`${LEGACY_SHARED}/${INDEX}`) : null;
+  try {
+    if (policy !== null) return JSON.parse(policy)?.uid === uid;
+    if (legacy !== null) {
+      const owner = JSON.parse(legacy)?.owner?.uid;
+      return owner === uid || (typeof owner === 'number' && String(owner) === uid);
+    }
+    return explicit || local === uid;
+  } catch {
+    // A broken ownership record cannot grant access, even after OAuth.
+    return false;
+  }
+}
+
+/** Nothing reads history or starts the remote, sharing or backups until verification succeeds.
+ * Failed downloads are not evidence of an empty Disk or permission to replace its data. */
+async function verify(session: number, explicit = false) {
+  if (session !== generation) return null;
+  if (!transport.testMode) {
+    let confirmed: boolean;
+    try {
+      confirmed = await confirmsOwner(session, explicit);
+    } catch (e) {
+      if (session !== generation) return null;
+      if (e instanceof DiskAuthError) {
+        stop();
+        set({ connected: false, expired: true });
+        return false;
+      }
+      retry = setTimeout(() => {
+        retry = null;
+        void verify(session, explicit);
+      }, RETRY);
+      return null;
+    }
+    if (session !== generation) return null;
+    if (!confirmed) {
+      notify(tr().settings.diskMismatch);
+      await disconnectDisk();
+      return null;
+    }
+    storage.setItem(BINDING, uid);
+  }
+  begin();
+  return true;
+}
+
+export async function startSync(account: number, message: typeof notify) {
+  if (uid) stop();
   uid = String(account);
   notify = message;
+  set({ connected: null });
   const session = generation;
   const hasToken = await transport.hasDiskToken?.();
   if (generation !== session) return;
   if (!hasToken) return set({ connected: false });
-  // Adopt a legacy installation only when its saved Music account still matches.
-  const owner = storage.getItem(BINDING) || String(previous ?? '');
-  if (!transport.testMode && owner !== uid) return disconnectDisk();
-  storage.setItem(BINDING, uid);
-  begin();
+  await verify(session);
 }
 
-/** "Connect Yandex Disk": Yandex's page asks to allow Oni its folder. */
+let authorizing = false;
+/** "Connect Yandex Disk": Yandex's page asks to allow Oni its folder.
+ * null means pending, cancelled, or an account-specific explanation was already shown. */
 export async function connectDisk() {
+  if (!uid || !transport.diskLogin) return false;
+  if (authorizing || useSync.getState().connected !== false) return null;
   const session = generation;
-  if (!uid || !transport.diskLogin || !(await transport.diskLogin(useLang.getState().lang))) return false;
-  if (session !== generation) {
-    await transport.setDiskToken?.(null);
-    return false;
+  authorizing = true;
+  try {
+    if (!(await transport.diskLogin(useLang.getState().lang))) return false;
+    if (session !== generation) {
+      await transport.setDiskToken?.(null);
+      return null;
+    }
+    storage.removeItem(BINDING);
+    set({ connected: null, expired: false });
+    return await verify(session, true);
+  } finally {
+    authorizing = false;
   }
-  storage.setItem(BINDING, uid);
-  begin();
-  return true;
 }
 
 /** Disconnected: the other devices' plays leave this one; the files stay on Disk. */

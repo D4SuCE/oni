@@ -391,7 +391,20 @@ function SyncPanel() {
   const y = t.sync;
   const lang = useLang((s) => s.lang);
   const { connected, busy, at, devices, expired } = useSync();
-  if (connected === null) return null;
+  const online = useApp((s) => s.onlineStarted);
+  if (!online) return null;
+  const disconnect = async () => {
+    if (await confirmDialog(y.disconnectTitle, y.disconnectMessage, y.disconnect)) await disconnectDisk();
+  };
+  if (connected === null) return (
+    <div className="panel glass" data-testid="sync-panel">
+      <h3>{y.title}</h3>
+      <div className="settings-row">
+        <div data-testid="sync-status">{t.settings.diskChecking}</div>
+        <button className="btn ghost" onClick={disconnect} data-testid="sync-disconnect">{y.disconnect}</button>
+      </div>
+    </div>
+  );
   const when = (ms: number) => new Date(ms).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const status = !connected ? (expired ? y.expired : y.off) : busy ? y.busy : at ? y.on(when(at)) : y.connected;
   return (
@@ -415,16 +428,14 @@ function SyncPanel() {
               </button>
               <button
                 className="btn ghost"
-                onClick={async () => {
-                  if (await confirmDialog(y.disconnectTitle, y.disconnectMessage, y.disconnect)) await disconnectDisk();
-                }}
+                onClick={disconnect}
                 data-testid="sync-disconnect"
               >
                 <LogOut size={16} /> {y.disconnect}
               </button>
             </>
           ) : (
-            <button className="btn primary" onClick={async () => !(await connectDisk()) && toast(y.failed)} data-testid="sync-connect">
+            <button className="btn primary" onClick={async () => (await connectDisk()) === false && toast(y.failed)} data-testid="sync-connect">
               <Cloud size={16} /> {y.connect}
             </button>
           )}

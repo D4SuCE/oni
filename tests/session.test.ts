@@ -33,7 +33,7 @@ const modules = new Map(Object.entries({
 }).map(([key,v])=>[pathToFileURL(path.resolve('src',key)).href,v]));
 registerHooks({load(url,c,next){return modules.has(url)?{format:'module',source:modules.get(url)!,shortCircuit:true}:next(url,c)}});
 const { useApp, init, logout, loginWithYandex, toggleLike, dislike, undislike, refreshLibrary } = await import('../src/store.ts');
-const { createFrom } = await import('../src/import/run.ts');
+const { createFrom, checkWaiting, waiting } = await import('../src/import/run.ts');
 const realTimeout = globalThis.setTimeout;
 globalThis.setTimeout = ((fn, ms, ...args) => realTimeout(fn, ms, ...args).unref()) as typeof setTimeout;
 
@@ -90,5 +90,65 @@ test('retry an interrupted playlist import, including a lost server response',as
     await assert.rejects(createFrom('sample',rows),/disconnect/);
     await createFrom('sample',rows);
     assert.deepEqual(lists.map(p=>p.trackCount),[101]);
+  }
+});
+
+test('other imports do not replace the first interrupted list', async () => {
+  const created: string[] = [];
+  let stopped = false;
+  const first = { uid: 2, kind: 501, title: 'first', trackCount: 0, tracks: [] };
+  const rows = [{ chosen: { id: '18', albums: [] } }];
+  Object.assign(api, {
+    createPlaylist: async (title: string) => {
+      created.push(title);
+      return title === 'first' ? first : { ...first, kind: 502, title };
+    },
+    playlist: async () => first,
+    addToPlaylist: async (pl) => {
+      if (pl === first && !stopped) {
+        stopped = true;
+        throw new Error('disconnect');
+      }
+      return pl;
+    },
+  });
+  await assert.rejects(createFrom('first', rows), /disconnect/);
+  await createFrom('second', rows);
+  await createFrom('first', rows);
+  assert.deepEqual(created, ['first', 'second']);
+});
+
+test('waiting list retains an import that arrived during a background search', async () => {
+  const search = Promise.withResolvers<unknown>();
+  const started = Promise.withResolvers<void>();
+  Object.assign(api, {
+    createPlaylist: async (title: string) => ({ uid: 2, kind: 503, title }),
+    search: () => { started.resolve(); return search.promise; },
+  });
+  const missing = (title: string) => ({ chosen: null, src: { title, artists: [] } });
+  await createFrom('waiting-1', [missing('old')]);
+  const check = checkWaiting();
+  await started.promise;
+  await createFrom('waiting-2', [missing('new')]);
+  search.resolve({});
+  await check;
+  assert.deepEqual(waiting().map((w) => w.src.title), ['old', 'new']);
+});
+
+test('an offline upgrade records the original owner before logout removes the account cache', async () => {
+  const before = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+  Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+  try {
+    uid = 11;
+    loggedIn = true;
+    values.clear();
+    store.setItem('app.account.v1', JSON.stringify({ uid }));
+    await init();
+    assert.equal(useApp.getState().offline, true);
+    await logout();
+    assert.equal(store.getItem('ui.profile.original'), '11');
+  } finally {
+    if (before) Object.defineProperty(navigator, 'onLine', before);
+    else Reflect.deleteProperty(navigator, 'onLine');
   }
 });

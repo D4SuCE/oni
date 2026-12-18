@@ -45,7 +45,8 @@ function fakeDisk() {
       if (!f) throw new Error(`no ${name}`);
       return f.text;
     },
-    async write(name, text) {
+    async write(name, text, overwrite = true) {
+      if (!overwrite && files.has(name)) throw new Error('conflict');
       calls.write++;
       files.set(name, { text, modified: `t${++clock}` });
     },
@@ -321,6 +322,43 @@ await test('a disconnect while reading cancels a late restore and the following 
   await pending;
   await pc.sync.push();
   assert(calls.write === 0, 'old round wrote to Disk');
+});
+
+await test('a missing list entry cannot authorize overwriting existing history', async () => {
+  const { disk, files } = fakeDisk();
+  const pc = device('pc', 'electron', disk, () => DAY);
+  await pc.sync.pull();
+  const original = device('pc', 'electron', disk, () => DAY);
+  original.history.record(song(6), 200, true);
+  await send(original);
+  const old = files.get(pc.sync.fileName)!.text;
+  await pc.sync.push().catch(() => {});
+  assert(files.get(pc.sync.fileName)?.text === old, 'overwrote a file created after listing');
+  await send(pc);
+  assert(pc.history.get('6')?.plays === 1, 'did not restore the conflicting file');
+});
+
+await test('a second push cannot be lost behind an earlier slow one', async () => {
+  const { disk, files } = fakeDisk();
+  const pc = device('pc', 'electron', disk, () => DAY);
+  await pc.sync.pull();
+  const write = disk.write;
+  const slow = Promise.withResolvers<void>();
+  let first = true;
+  disk.write = async (...args) => {
+    if (first) {
+      first = false;
+      await slow.promise;
+    }
+    await write(...args);
+  };
+  const old = pc.sync.push();
+  await Promise.resolve();
+  pc.history.record(song(7), 200, true);
+  const recent = pc.sync.push();
+  slow.resolve();
+  await Promise.all([old, recent]);
+  assert(JSON.parse(files.get(pc.sync.fileName)!.text).history['7'], 'only the old version reached Disk');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

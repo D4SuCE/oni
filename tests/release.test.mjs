@@ -18,6 +18,7 @@ function setup() {
   const state = { isDraft: true, isPrerelease: false, tagName: tag, assets: files };
   const ops = {
     attach: async () => { events.push('attach'); files.push(asset(ipa)); },
+    current: async () => { events.push('current'); return { tagName: 'v3.8.1', isDraft: false, isPrerelease: false }; },
     publish: async () => { events.push('publish'); state.isDraft = false; },
     latest: async () => { events.push('latest'); return state; },
     verify: async (file) => { events.push('check ' + file.name); },
@@ -32,7 +33,35 @@ test('Windows, IPA and SideStore ready only after publication and public checks'
   const { events, run } = setup();
   const status = await run();
   assert.equal(status.complete, true);
-  assert.deepEqual(events, ['attach', 'publish', 'latest', ...windows.map((name) => 'check ' + name), 'check ' + ipa, 'update', 'source']);
+  assert.deepEqual(events, ['attach', 'current', 'publish', 'latest', ...windows.map((name) => 'check ' + name), 'check ' + ipa, 'update', 'source']);
+});
+
+test('a late draft never replaces a newer public release, even if it appeared during the iOS build', async () => {
+  const { ops, events, state, run } = setup();
+  let current = 'v3.8.1';
+  const attach = ops.attach;
+  ops.attach = async () => {
+    await attach();
+    current = 'v3.8.10';
+  };
+  ops.current = async () => ({ tagName: current, isDraft: false, isPrerelease: false });
+  const result = await run();
+  assert.match(result.error, /v3\.8\.10/);
+  assert(state.isDraft && !result.windows && !result.complete);
+  assert.deepEqual(events, ['attach']);
+});
+
+test('Windows-only publishing rejects an unknown, newer or already public version before editing the draft', async () => {
+  for (const current of [tag, 'v3.10.0', 'stats', null]) {
+    const { ops, events, state, run } = setup();
+    ops.current = async () => {
+      if (!current) throw new Error('latest release unavailable');
+      return { tagName: current, isDraft: false, isPrerelease: false };
+    };
+    const result = await run(true);
+    assert(result.error && state.isDraft && !result.windows);
+    assert.deepEqual(events, []);
+  }
 });
 
 test('missing or empty Windows assets prevent publication', async () => {

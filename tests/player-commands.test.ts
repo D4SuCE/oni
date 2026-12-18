@@ -113,6 +113,52 @@ await test('changing quality alone keeps the position', async () => {
   assert.ok(Math.abs(p.audio.currentTime - 75) < 1);
 });
 
+await test("iPhone: the previous file's error cannot skip a track still waiting for its URL", async () => {
+  await p.playTracks([track('previous')]);
+  const gate = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const normal = api.stream;
+  api.stream = async (id) => {
+    if (id === 'waiting') {
+      started.resolve();
+      await gate.promise;
+    }
+    return stream(id);
+  };
+  const pending = p.playTracks([track('waiting'), track('later')]);
+  try {
+    await started.promise;
+    assert.equal(p.audio.src, 'local:previous');
+    assert.equal(p.current()?.id, 'waiting');
+    events.get('error')!({ message: 'previous stream broke off' });
+    assert.equal(state().error, null);
+    assert.equal(state().loading, true);
+  } finally {
+    api.stream = normal;
+    gate.resolve();
+    await pending;
+  }
+  assert.equal(p.audio.src, 'local:waiting');
+  assert.equal(state().playing, true);
+});
+
+await test('iPhone: an error opening the new file still retries with a fresh URL', async () => {
+  calls.length = 0;
+  holdOpen = async () => {
+    holdOpen = undefined;
+    throw new Error('expired URL');
+  };
+  try {
+    await p.playTracks([track('expired')]);
+    await turn();
+    assert.deepEqual(calls.filter((c) => c.startsWith('open ')), ['open expired', 'open expired']);
+    assert.equal(state().error, null);
+    assert.equal(state().playing, true);
+  } finally {
+    holdOpen = undefined;
+  }
+});
+
 for (const resume of [false, true]) {
   await test('iPhone: pause during open' + (resume ? ', then play again' : ''), async () => {
     await p.playTracks([track('first')]);
@@ -231,6 +277,63 @@ await test('a second occurrence sharing the same object stays selected across a 
   assert.equal(state().index, 2);
   p.extendList('playlist:1:3', [...page, track('d')]);
   assert.equal(state().index, 2);
+});
+
+await test('shuffle alone keeps the source order when a missing upload arrives before a duplicate', async () => {
+  const a = track('a');
+  const page = [a, track('b'), a, track('c')];
+  await p.playTracks(page, 2, 'duplicates', list);
+  p.toggleShuffle();
+  p.toggleShuffle();
+  p.extendList('playlist:1:3', [track('upload'), ...page]);
+  assert.deepEqual(ids(), ['upload', 'a', 'b', 'a', 'c']);
+  assert.equal(state().index, 3);
+});
+
+await test('play next follows the selected occurrence when shuffle is switched off', async () => {
+  const a = track('a');
+  await p.playTracks([a, track('b'), a, track('c')], 2, 'duplicates', list);
+  p.toggleShuffle();
+  p.playNext(track('x'));
+  p.toggleShuffle();
+  assert.deepEqual(ids(), ['a', 'b', 'a', 'x', 'c']);
+  assert.equal(state().index, 2);
+});
+
+for (const source of ['playlist', 'next page', 'enqueue']) {
+  await test('removing a duplicate added via ' + source + ' keeps the playing occurrence after shuffle', async () => {
+    const a = track('a');
+    const page = [a, track('b')];
+    await p.playTracks(source === 'playlist' ? [...page, a] : page, 0, 'duplicates', list);
+    p.toggleShuffle();
+    if (source === 'next page') p.extendList('playlist:1:3', [...page, a]);
+    if (source === 'enqueue') p.enqueue(a);
+    const duplicate = ids().indexOf('a', 1);
+    assert.ok(duplicate > 0);
+    p.removeAt(duplicate);
+    p.toggleShuffle();
+    assert.deepEqual(ids(), ['a', 'b']);
+    assert.equal(state().index, 0);
+  });
+}
+
+await test('removing a play-next duplicate keeps the original song in place', async () => {
+  const a = track('a');
+  await p.playTracks([a, track('b')], 1, 'duplicates', list);
+  p.toggleShuffle();
+  p.playNext(a);
+  p.removeAt(1);
+  p.toggleShuffle();
+  assert.deepEqual(ids(), ['a', 'b']);
+  assert.equal(state().index, 1);
+});
+
+await test('removing a disliked song keeps the current occurrence of a repeated song', async () => {
+  const a = track('a');
+  await p.playTracks([a, track('b'), a, track('c')], 2, 'duplicates', list);
+  p.dropFromQueue('b');
+  assert.deepEqual(ids(), ['a', 'a', 'c']);
+  assert.equal(state().index, 1);
 });
 
 await test('a page arriving while shuffled joins both the shuffled and original queues', async () => {

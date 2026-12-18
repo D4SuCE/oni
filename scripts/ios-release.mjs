@@ -96,6 +96,7 @@ export async function releaseIos(tag, notes = '', { windowsOnly = false, publish
   if (initial.isDraft && !publishDraft) throw new Error('finish publishing the draft with npm run release first');
   const status = await finalizeRelease(tag, initial, {
     attach: () => attach(tag),
+    current: () => retry(() => viewRelease()),
     publish: () => gh('release', 'edit', tag, '-R', RELEASES, '--draft=false', '--latest'),
     latest: () => retry(() => {
       const latest = viewRelease();
