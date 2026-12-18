@@ -435,3 +435,33 @@ test('a different Music user gets no previous history, remote, files or backup',
   assert.equal(phone.sync.useSync.getState().connected, true);
   assert.equal((await phone.backup.read(today)).uploads.private.files[0], 'backup/audio/private.mp3');
 });
+
+test('a late phone backup can finish when the PC already removed its expired day', { timeout: 10000 }, async (t) => {
+  const pc = await device('pc');
+  const phone = await device('phone');
+  t.after(async () => { await Promise.all([pc.sync.disconnectDisk(), phone.sync.disconnectDisk()]); });
+  const now = Date.parse(today);
+  const { files } = service;
+  await pc.start();
+  await phone.start();
+  for (let n = 1; n <= 14; n++) {
+    const at = now - n * 86400000;
+    files.set('backup/' + pc.backup.dayOf(at) + '.json', JSON.stringify({ ...legacy, at }));
+  }
+  const write = phone.sync.disk.write.bind(phone.sync.disk);
+  let interrupted = false;
+  phone.sync.disk.write = async (path, data, overwrite) => {
+    if (path === 'backup/' + today + '.phone.json') {
+      interrupted = true;
+      assert.equal(await pc.backup.backUp(now), true);
+      assert.equal(files.has('backup/2026-12-04.json'), false);
+    }
+    await write(path, data, overwrite);
+  };
+  assert.equal(await phone.backup.backUp(now + 1), true);
+  assert.ok(interrupted);
+  assert.equal((await phone.backup.list()).length, 14);
+  const merged = await phone.backup.read(today);
+  assert.deepEqual(Object.keys(merged.downloads).sort(), ['pc', 'phone']);
+  assert.equal(files.get(merged.uploads.private.files[0]), 'archived-private');
+});

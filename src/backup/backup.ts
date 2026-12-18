@@ -341,7 +341,15 @@ async function writeDay(now: number, check: () => void) {
     for (const d of days) {
       for (const file of dates.get(d)!) {
         check();
-        const copy = await readFiles([file]);
+        const raw = await disk.readOptional(`${FOLDER}/${file}`);
+        check();
+        if (raw === null) {
+          // The other device can finish pruning while this one commits its snapshot.
+          // Only a second listing can confirm that an expired file is already gone.
+          if (old.includes(d) && !(await catalog()).get(d)?.includes(file)) continue;
+          throw new Error('Missing backup');
+        }
+        const copy = parseBackup(raw);
         if (old.includes(d)) {
           prune.push(file);
           for (const [id, info] of Object.entries(copy.uploads ?? {})) {

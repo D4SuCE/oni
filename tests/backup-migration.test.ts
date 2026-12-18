@@ -400,3 +400,11 @@ test('disconnecting while waiting for a Music retry never submits the upload aga
   await assert.rejects(backup.restorePlaylist(copy(), 4, 'Restored'), /stopped/i);
   assert.equal(restored.length, 0);
 });
+
+test('a missing download link alone does not permit pruning an expired day', async () => {
+  fullHistory();
+  disk.readOptional = async (path) => path === 'backup/2026-12-04.json' ? null : realDisk.readOptional(path);
+  await assert.rejects(backup.backUp(now), /Missing backup/);
+  assert(!removed.some((path) => path.endsWith('.json')));
+  assert.equal(kv.has('backup.day'), false);
+});
