@@ -41,6 +41,7 @@
   `iTunes64Setup.exe /extract` и ставится `msiexec /i AppleMobileDeviceSupport64.msi`.
 - Сторож: GitHub Actions `.github/workflows/ym-watch.yml` проверяет Яндекс ежедневно (09:00 UTC = 12:00 МСК).
   Отчёт на разбор — `codex-pending.md` в ветке `ym-watch`, артефакт `yandex-app` — в запуске из `pending-run-id.txt`.
+  Журнал запусков с новыми отчётами и их полные тексты хранятся [в папке reports ветки ym-watch](https://github.com/D4SuCE/oni/tree/ym-watch/reports).
   Задача Windows `Oni - Codex watch` под вошедшим пользователем проверяет ветку через 30 секунд после подключения
   Happ в режиме TUN (`happ-default-tun`) и раз в день в 23:00 по времени Windows, если Happ подключён.
   Пока VPN или ПК выключены, отчёт ждёт на GitHub. Суточная отсечка для одного отчёта действует после

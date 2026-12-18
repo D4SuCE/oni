@@ -260,6 +260,92 @@ await test('covers: kept beside a download, read back, removed with it, kept by 
   assert(disk.has('51.jpg') && again.entry('51')?.cover, 'filled in');
 });
 
+await test('clear: restarting immediately cannot resurrect the last saved download', async () => {
+  for (const all of [true, false]) {
+    const { lib, deps, kv } = setup();
+    await lib.download(track('1'));
+    await lib.saveBackup();
+    if (all) await lib.removeAll();
+    else await lib.remove('1');
+    // Even losing the main index after clearing cannot bring the old copy back.
+    kv.clear();
+    const restarted = new OfflineLibrary(deps);
+    await restarted.reconcile();
+    assert(!restarted.has('1'), 'removed download resurrected');
+    await restarted.download(track('1'));
+    assert((await restarted.open('1')).blob.size > 0, 'downloaded again');
+  }
+});
+
+await test('recovery: a stale backup never turns a newer sealed file into a leftover', async () => {
+  const { lib, deps, disk, kv } = setup({ covers: true });
+  await lib.download(track('1'));
+  await lib.saveBackup();
+  await lib.download(track('2'));
+  const second = disk.get('2.oni');
+  kv.clear();
+  for (let n = 0; n < 2; n++) {
+    const restarted = new OfflineLibrary(deps);
+    await restarted.reconcile();
+    assert(restarted.has('1'), 'the older entry came back');
+    assert(disk.get('2.oni') === second && disk.has('2.jpg'), 'newer file or cover removed');
+    await restarted.saveBackup();
+  }
+});
+
+await test('recovery: a failed directory read cannot remove any entry or file', async () => {
+  const { lib, disk, deps } = setup();
+  await lib.download(track('1'));
+  deps.files.list = async () => { throw new Error('device busy'); };
+  await lib.reconcile();
+  assert(lib.has('1') && disk.has('1.oni'), 'listing failed');
+});
+
+await test('covers: failed reads can be tried again and every consumer has its own lifetime', async () => {
+  const { lib, deps } = setup({ covers: true });
+  await lib.download(track('1'));
+  const { resolveObjectURL } = await import('node:buffer');
+  const read = deps.files.read;
+  deps.files.read = async () => { throw new Error('device busy'); };
+  assert(await lib.coverUrl('1') === null, 'read should have failed');
+  deps.files.read = read;
+  const a = new AbortController();
+  const b = new AbortController();
+  const url = await lib.coverUrl('1', a.signal);
+  assert(url && resolveObjectURL(url), 'failed read cached');
+  assert(await lib.coverUrl('1', b.signal) === url, 'cover not shared');
+  a.abort();
+  assert(resolveObjectURL(url), 'second user lost cover');
+  b.abort();
+  assert(!resolveObjectURL(url), 'last user left, still accessible');
+});
+
+await test('covers: bounded reads and no URLs left after clearing, even mid-read', async () => {
+  const { lib, deps } = setup({ covers: true });
+  const { resolveObjectURL } = await import('node:buffer');
+  const tracks = Array.from({ length: 20 }, (_, i) => track(String(i + 1)));
+  await lib.downloadAll(tracks);
+  const read = deps.files.read;
+  let active = 0;
+  let peak = 0;
+  deps.files.read = async (name) => {
+    const bytes = await read(name);
+    peak = Math.max(peak, ++active);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    active--;
+    return bytes;
+  };
+  const urls = await Promise.all(tracks.map((t) => lib.coverUrl(t.id)));
+  assert(peak > 0 && peak <= 4, 'concurrent cover reads: ' + peak);
+  await lib.removeAll();
+  assert(urls.every((url) => url && !resolveObjectURL(url)), 'cleared downloads still retain covers');
+  await lib.download(track('1'));
+  const pending = lib.coverUrl('1');
+  await lib.remove('1');
+  const late = await pending;
+  assert(!late || !resolveObjectURL(late), 'late cover survived removal');
+});
+
 // ------------------------------------------------ room for downloads (the limit, forgetting)
 
 /** A library on a clock of its own: `clock.now` moves on as the test says. */

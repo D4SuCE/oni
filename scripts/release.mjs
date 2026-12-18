@@ -5,12 +5,13 @@
 // Needs `gh auth login` (or GH_TOKEN). Runs by itself in GitHub Actions on a version tag (release.yml);
 // by hand: npm run release (after committing and tagging the version).
 import { execSync, spawnSync } from 'node:child_process';
-import { releaseIos } from './ios-release.mjs';
+import { releaseIos, viewRelease } from './ios-release.mjs';
+import { RELEASES as REPO, windowsAssets } from './release-status.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
-const REPO = 'D4SuCE/oni-releases';
+const windowsOnly = process.argv.includes('--windows-only');
 const sh = (cmd) => execSync(cmd, { cwd: root, encoding: 'utf8' }).trim();
 const fail = (msg) => {
   console.error(`release: ${msg}`);
@@ -39,29 +40,30 @@ const run = (cmd, env = process.env) => {
   const r = spawnSync(cmd, { cwd: root, stdio: 'inherit', shell: true, env });
   if (r.status !== 0) fail(`"${cmd.split(' ').slice(0, 3).join(' ')}" failed`);
 };
-const released = (() => {
-  try {
-    return JSON.parse(sh(`gh release view ${tag} -R ${REPO} --json isDraft`));
-  } catch {
-    return null;
-  }
-})();
-if (released && !released.isDraft) fail(`${tag} is already published`);
-
-run('npx vite build');
-// Created up front: the installer and the portable target publish in parallel and would
-// race to create the release themselves.
-if (!released) run(`gh release create ${tag} -R ${REPO} --draft --title "Oni ${version}" --notes-file ${notesFile}`);
-// In GitHub Actions (release.yml) the token comes in GH_TOKEN; on a PC it is gh's own.
-run(`npx electron-builder --win --publish always -c.directories.output=${out}`, { ...process.env, GH_TOKEN: process.env.GH_TOKEN || sh('gh auth token') });
-// The iPhone build of the same tag (the tag push started it); a failure there does not hold back Windows.
+let released;
 try {
-  await releaseIos(tag, notes);
+  released = viewRelease(tag);
 } catch (e) {
-  console.warn(`release: iOS skipped (${e.message}); later: node scripts/ios-release.mjs ${tag}`);
+  if (!/release not found|HTTP 404/i.test(String(e.stderr ?? e.message))) throw e;
 }
-run(`gh release edit ${tag} -R ${REPO} --draft=false --latest`);
-// The installers are on GitHub now: the local copies go (each version's folder was ~600 MB, and
-// they filled the disk). The notes stay, for a later `node scripts/ios-release.mjs <tag>`.
-for (const name of fs.readdirSync(path.join(root, out))) if (name !== 'notes.md') fs.rmSync(path.join(root, out, name), { recursive: true, force: true });
-console.log(`\nreleased ${tag}: https://github.com/${REPO}/releases/tag/${tag}`);
+let windowsReady = false;
+if (released) {
+  try {
+    windowsAssets(released, tag);
+    windowsReady = true;
+  } catch (e) {
+    // Never overwrite assets that have already reached users.
+    if (!released.isDraft) fail(e.message);
+  }
+}
+if (!windowsReady) {
+  run('npx vite build');
+  if (!released) run(`gh release create ${tag} -R ${REPO} --draft --title "Oni ${version}" --notes-file ${notesFile}`);
+  run(`npx electron-builder --win --publish always -c.directories.output=${out}`, { ...process.env, GH_TOKEN: process.env.GH_TOKEN || sh('gh auth token') });
+}
+const status = await releaseIos(tag, notes, { windowsOnly, publishDraft: true });
+if (status.windows) {
+  // Retain the release notes for a later retry of the iPhone step.
+  for (const name of fs.readdirSync(path.join(root, out))) if (name !== 'notes.md') fs.rmSync(path.join(root, out, name), { recursive: true, force: true });
+  console.log(`https://github.com/${REPO}/releases/tag/${tag}`);
+}

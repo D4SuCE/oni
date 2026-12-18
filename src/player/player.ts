@@ -14,6 +14,8 @@ import { playOutcome, RecsFeedback } from '../recs/feedback.ts';
 import { RecentPlays, trimTrack } from './recent.ts';
 import { albumLoudness, levellingGain, type Loudness } from './loudness.ts';
 import { OfflineLibrary } from './offline.ts';
+import { ListQueue } from './listQueue.ts';
+import { nativeId } from './nativeId.ts';
 import { DownloadLog } from './downloadLog.ts';
 import { SoundLog } from './soundLog.ts';
 import { PlayStats, type Origin } from './stats.ts';
@@ -227,6 +229,7 @@ function resumeNow(ended = false) {
     finishCurrent(ended);
     engine = null;
     unshuffled = null;
+    listQueue = new ListQueue(r.queue);
     set({ queue: r.queue, source: r.source, shuffle: false, waveStats: null });
     return loadAt(r.index);
   }
@@ -322,7 +325,20 @@ let engine: Station | null = null;
 // Called through `api` each time (not bound once): an e2e step stands a failing Yandex in for it.
 const waveApi = transport.testMode ? { waveStart: (...a: Parameters<typeof api.waveStart>) => api.waveStart(...a), waveMore: (...a: Parameters<typeof api.waveMore>) => api.waveMore(...a), waveFeedback: async () => {} } : api;
 let isDisliked: (id: string) => boolean = () => false;
+// One operation covers choosing a source, waiting for the radio and opening
+// its file. Changing source, taking over or signing out retires all of it.
 let loadSeq = 0;
+let opening: { autoplay: boolean; assigned: boolean } | null = null;
+let listQueue: ListQueue | null = null;
+
+function beginCommand(wave = false) {
+  const seq = ++loadSeq;
+  if (isIos && opening?.assigned) audio.pause();
+  opening = null;
+  if (get().waveBusy !== wave) set({ waveBusy: wave });
+  return seq;
+}
+
 let listened = 0;
 let lastTime = 0;
 let unshuffled: Track[] | null = null;
@@ -398,7 +414,7 @@ function prefetchNext() {
   const next = s.queue[s.index + 1];
   if (!next || offlineMode || offline?.has(next.id)) return;
   // The iPhone's player fetches a track whole before it plays: the next one is fetched now.
-  if (isIos) streamUrl(next).then((st) => OniPlayer.fetch({ id: String(next.id), url: st.url, ext: audioExt(st.codec, next.trackSource === 'UGC') })).catch(() => {});
+  if (isIos) streamUrl(next).then((st) => OniPlayer.fetch({ id: nativeId(String(next.id)), url: st.url, ext: audioExt(st.codec, next.trackSource === 'UGC') })).catch(() => {});
   else if (!prefetched.has(next.id)) streamUrl(next).catch(() => {});
 }
 
@@ -529,7 +545,7 @@ function startMix(p: Plan) {
 let endsHere = false;
 
 /** `fade`: seconds to cross into this track from the one playing (the crossfade setting). */
-async function loadAt(index: number, autoplay = true, fade = 0) {
+async function loadAt(index: number, autoplay = true, fade = 0, options: { operation?: number; position?: number } = {}) {
   const t = get().queue[index];
   if (!t) return;
   // AI-made tracks left out where they were offered (My Wave, a radio), if the user asked
@@ -537,11 +553,12 @@ async function loadAt(index: number, autoplay = true, fade = 0) {
   // from the queue, the next one plays in its place. The last one plays: nothing to take its place.
   if (get().source?.kind === 'wave' && useAi.getState().skip && isAi(t) && index + 1 < get().queue.length) {
     set((s) => ({ queue: s.queue.filter((_, i) => i !== index) }));
-    return loadAt(index, autoplay, fade);
+    return loadAt(index, autoplay, fade, options);
   }
   // Their marks (and the skip above) for what plays now and next.
   void lookAi(get().queue.slice(index, index + 6));
-  const seq = ++loadSeq;
+  const seq = options.operation ?? beginCommand();
+  if (seq !== loadSeq) return;
   if (!fade) crossLoading = null;
   // Crossing over: what the old track sounds like now (its fade-out already under way, its level).
   const fadedOut = fade > 0 && tail.fading(audio.currentTime);
@@ -557,11 +574,12 @@ async function loadAt(index: number, autoplay = true, fade = 0) {
   tail.reset();
   stale = false;
   // Taken over from another device: it goes on from where it was there.
-  const resume = resumeAt?.id === t.id ? resumeAt.seconds : 0;
+  const resume = options.position ?? (resumeAt?.id === t.id ? resumeAt.seconds : 0);
   resumeAt = null;
   set({ index, loading: true, position: 0, duration: (t.durationMs || 0) / 1000, error: null });
   shared({ playing: autoplay, position: resume }, loadHow);
-  opening = seq;
+  const request = { autoplay, assigned: false };
+  opening = request;
   listened = 0;
   newPlay();
   lastTime = 0;
@@ -585,10 +603,7 @@ async function loadAt(index: number, autoplay = true, fade = 0) {
     const stream = saved && (sealedKey || local) ? { url: '', codec: saved.codec, bitrate: saved.bitrate } : await streamUrl(t);
     if (seq !== loadSeq) return;
     // Paused while it loaded: it is made ready, not started.
-    if (pausedLoad === seq) {
-      autoplay = false;
-      heldLoad = seq;
-    }
+    autoplay = request.autoplay;
     if (isIos) {
       // The native player is told which track it opens and which files to keep (this and the next).
       const nextId = get().queue[index + 1]?.id;
@@ -605,6 +620,7 @@ async function loadAt(index: number, autoplay = true, fade = 0) {
       // The iPhone's player finds the silence at the start itself; a start to the words is told to it.
       const lead = mix ? (isIos && !mix.hold && mix.from === 0 ? 0 : mix.from) : isIos ? 0 : readyLead?.url === url ? readyLead.lead : await leadingSilence(url);
       if (seq !== loadSeq) return;
+      request.assigned = true;
       // The old one fades at its own level: the new one's (applyVolume below) would lift its end, and
       // the lift above full volume both share (eq.ts) is the new one's, so the old one is let down by
       // as much. Already fading out, it leaves nothing to blend with: the new one comes in at once.
@@ -612,9 +628,11 @@ async function loadAt(index: number, autoplay = true, fade = 0) {
       await (audio as unknown as Crossfading).crossfade(url, fade * 1000, () => {
         if (old) URL.revokeObjectURL(old);
       }, lead, { inMs: mix?.fadeIn ? mix.fadeIn * 1000 : fadedOut && !mix?.sync ? QUICK_IN_MS : fade * 1000, fromLevel, sync: mix?.sync, outDelay: (mix?.hold ?? 0) * 1000 });
+      if (seq !== loadSeq) return;
       // After the crossing has begun: this track's level (normalization) leads the fade, not the old one's.
       applyVolume();
     } else {
+      request.assigned = true;
       audio.src = sealedKey ? `oni-sealed:${t.id}` : local ? setLocalAudio(local.blob)! : stream.url;
       if (!local) setLocalAudio(null);
       set({ stream: { codec: stream.codec, bitrate: stream.bitrate } });
@@ -626,14 +644,15 @@ async function loadAt(index: number, autoplay = true, fade = 0) {
       }
       if (autoplay) await audio.play();
     }
-    if (opening === seq) opening = 0;
+    if (seq !== loadSeq) return;
     if (get().source?.kind === 'wave' && !isPrivate()) engine?.feedback('trackStarted', t);
     prefetchNext();
     if (get().source?.kind === 'wave') fillWave();
   } catch (e: any) {
-    if (opening === seq) opening = 0;
-    if (e?.name === 'AbortError') return;
+    if (seq !== loadSeq || e?.name === 'AbortError') return;
     wouldNotPlay(t, index, seq, e);
+  } finally {
+    if (opening === request) opening = null;
   }
   persistSoon();
 }
@@ -777,8 +796,17 @@ const FILL_TIMEOUT = 15_000;
  * and "next" did nothing); more on the iPhone, where the page may be held in the background. */
 const WAVE_AHEAD = isIos ? 5 : 4;
 
-const withTimeout = <T,>(p: Promise<T>) =>
-  Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('wave request timed out')), FILL_TIMEOUT))]);
+async function withTimeout<T>(p: Promise<T>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('wave request timed out')), FILL_TIMEOUT);
+    });
+    return await Promise.race([p, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function fillWave(min = WAVE_AHEAD): Promise<void> {
   const mine = engine;
@@ -802,6 +830,7 @@ function fillWave(min = WAVE_AHEAD): Promise<void> {
       }
       if (engine === mine) prefetchNext();
     } catch (e) {
+      if (engine !== mine) return;
       console.warn('wave fill failed', e);
       fillLostNetwork = isNetworkError(e);
     } finally {
@@ -881,34 +910,33 @@ export function setOwnMode(ownMode: OwnMode) {
   void playOwnWave();
 }
 
-/** Bumped by every start: a start overtaken by a newer one (a setting picked again meanwhile)
- * stops quietly instead of loading its track over the newer wave's. */
-let waveStarts = 0;
-
 async function startWave(source: Source & { kind: 'wave' }) {
   elsewhere?.leave();
-  const start = ++waveStarts;
+  const start = beginCommand(true);
   finishCurrent(false);
   // The old track plays on until the new wave's first one is ready (the user's choice).
   const mine = makeStation(source);
   engine = mine;
-  set({ waveBusy: true, source, queue: [], index: -1, shuffle: false, error: null });
+  listQueue = null;
+  set({ source, queue: [], index: -1, shuffle: false, error: null, loading: false });
   unshuffled = null;
   try {
     await Promise.race([syncRemoteHistory(), new Promise((r) => setTimeout(r, 2500))]);
+    if (start !== loadSeq) return;
     await withTimeout(mine.start());
+    if (start !== loadSeq) return;
     const first = await withTimeout(mine.next());
-    if (start !== waveStarts) return;
+    if (start !== loadSeq) return;
     if (!first) throw new Error(tr().player.waveEmpty);
     set({ queue: [first], waveStats: { ...mine.stats } });
-    await loadAt(0);
+    await loadAt(0, true, 0, { operation: start });
   } catch (e: any) {
-    if (start !== waveStarts) return;
+    if (start !== loadSeq) return;
     // Started with no network: the downloads, until it is back.
     if ((offlineMode || isNetworkError(e)) && fallBackToDownloads()) return;
     set({ error: tr().player.waveFailed(String(e?.message || e)) });
   } finally {
-    if (start === waveStarts) set({ waveBusy: false });
+    if (start === loadSeq) set({ waveBusy: false });
   }
 }
 
@@ -987,13 +1015,17 @@ const canPlay = (t: Track) => playable(t) && (!offlineMode || Boolean(offline?.h
 export function extendList(list: string, tracks: Track[]) {
   if (elsewhere) return elsewhere.send('extendList', [list, keysForRemote(tracks)]);
   const s = get();
-  if (listKeyOf(s.source) !== list || s.shuffle) return;
-  const queue = tracks.filter(canPlay);
-  if (queue.length <= s.queue.length) return;
-  const cur = s.queue[s.index];
-  const index = cur ? queue.findIndex((t) => String(t.id) === String(cur.id)) : s.index;
-  if (index < 0) return;
-  set({ queue, index });
+  if (listKeyOf(s.source) !== list) return;
+  const extended = listQueue?.extend(s.queue, s.index, tracks.filter(canPlay));
+  if (!extended) return;
+  if (s.shuffle && unshuffled) {
+    // Preserve the order already chosen, including “Play next”. Only the new
+    // songs are shuffled. Turning shuffle off still restores the original order.
+    const extra = extended.queue.slice(s.queue.length);
+    unshuffled = [...unshuffled, ...extra];
+    set({ queue: [...s.queue, ...shuffleArray(extra)] });
+  } else set(extended);
+  persistSoon();
   shared({}, 'queue');
   prefetchNext();
 }
@@ -1009,9 +1041,11 @@ async function startList(tracks: Track[], start: number, title: string, from?: P
   }
   finishCurrent(false);
   engine = null;
-  const startTrack = tracks.slice(start).find(canPlay);
-  const index = Math.max(0, startTrack ? playable.indexOf(startTrack) : 0);
+  // A playlist may contain the same Track object twice.
+  const before = tracks.slice(0, start).filter(canPlay).length;
+  const index = before < playable.length ? before : 0;
   unshuffled = null;
+  listQueue = new ListQueue(playable);
   set({ queue: playable, source: { kind: 'list', title, from, ...extra }, shuffle: false, waveStats: null });
   await loadAt(index);
 }
@@ -1020,38 +1054,32 @@ export async function playShuffled(tracks: Track[], title = tr().common.list, fr
   await playTracks(shuffleArray(tracks.filter(playable)), 0, title, from, extra);
 }
 
-/** The load (its loadSeq) that Pause was pressed during: it does not start when ready; and the
- * load that, so paused, has its track in place already (Play then plays it). */
-let pausedLoad = 0;
-let heldLoad = 0;
-/** The load still opening its track (its loadSeq; 0 once the track is in place). "Loading" alone
- * is also a playing track's wait for more data, where Pause and Play act on the audio as ever. */
-let opening = 0;
-
 export function toggle() {
   if (elsewhere) return elsewhere.send('toggle', []);
   if (!current()) return;
   // The user's own play or pause: no longer a wait that ends by itself.
   waitingForYandex = false;
   const s = get();
-  // Just opened, nothing has loaded yet (both 0): the restored track is not "opening" — taken for
-  // one, Play only unpaused an empty player and stayed silent (the user, after a restart).
-  const isOpening = opening !== 0 && opening === loadSeq;
+  // Autoplay waiting for its station: a press on the last track takes priority.
+  if (!opening && s.waveBusy && s.source?.kind === 'list') {
+    beginCommand();
+    set({ loading: false });
+  }
   // A track still loading to play shows Pause: pressed then, it pauses. Going by the audio (not
   // playing yet) it started the track instead (found by the e2e run; a lock screen's pause right
   // after "next" too).
-  if (isOpening && s.playing) {
-    pausedLoad = loadSeq;
+  if (opening && s.playing) {
+    opening.autoplay = false;
     audio.pause();
     set({ playing: false });
     shared({ playing: false, position: 0 });
     return;
   }
   // Paused while loading and pressed again before it is ready: it plays as soon as it is.
-  if (isOpening && pausedLoad === loadSeq) {
-    pausedLoad = 0;
-    if (heldLoad === loadSeq) audio.play().catch(() => {});
-    else set({ playing: true });
+  if (opening) {
+    opening.autoplay = true;
+    if (opening.assigned) audio.play().catch(() => {});
+    set({ playing: true });
     shared({ playing: true, position: 0 });
     return;
   }
@@ -1084,7 +1112,9 @@ export async function next(user = true, fade = 0, failed = false) {
   if (s.source?.kind === 'wave') {
     // Skipped past what was ready: the next one is on its way, and the player says so.
     set({ loading: true });
+    const waiting = loadSeq;
     await fillWave(1);
+    if (waiting !== loadSeq) return;
     if (get().index + 1 < get().queue.length) return told(how, () => loadAt(get().index + 1, true, fade));
     set({ loading: false });
     // Nothing more came: with no network the downloads play instead.
@@ -1122,31 +1152,45 @@ async function goOn(fade = 0) {
   const s = get();
   const seed = continueSeed(s.source, s.queue);
   if (!canGoOn() || !seed || s.source?.kind !== 'list') return false;
-  const start = ++waveStarts;
+  const start = beginCommand(true);
   const title = s.source.title;
   const station: Source & { kind: 'wave' } = { kind: 'wave', station: { seed, title, label: s.source.label } };
-  const was = { engine, source: s.source, shuffle: s.shuffle, unshuffled };
+  // A manual insertion or the next playlist page can arrive while waiting.
+  const queued = () => get().index + 1 < get().queue.length;
+  const playQueued = () => told('natural', () => loadAt(get().index + 1, true, fade, { operation: start }));
   const mine = makeStation(station);
   try {
-    set({ waveBusy: true, loading: true });
+    set({ loading: true });
     await withTimeout(mine.start());
+    if (start !== loadSeq) return true;
+    if (queued()) {
+      await playQueued();
+      return true;
+    }
     const first = await withTimeout(mine.next());
-    if (start !== waveStarts) return true;
+    if (start !== loadSeq) return true;
+    if (queued()) {
+      await playQueued();
+      return true;
+    }
     if (!first) throw new Error(tr().player.waveEmpty);
     engine = mine;
     unshuffled = null;
     set((now) => ({ source: station, shuffle: false, queue: [...now.queue, first], waveStats: { ...mine.stats } }));
-    await told('natural', () => loadAt(get().queue.length - 1, true, fade));
+    listQueue = null;
+    await told('natural', () => loadAt(get().queue.length - 1, true, fade, { operation: start }));
     return true;
   } catch (e) {
-    if (start !== waveStarts) return true;
+    if (start !== loadSeq) return true;
+    if (queued()) {
+      await playQueued();
+      return true;
+    }
     console.warn('the list could not go on', e);
-    engine = was.engine;
-    unshuffled = was.unshuffled;
-    set({ source: was.source, shuffle: was.shuffle, loading: false });
+    set({ loading: false });
     return false;
   } finally {
-    if (start === waveStarts) set({ waveBusy: false });
+    if (start === loadSeq) set({ waveBusy: false });
   }
 }
 
@@ -1218,7 +1262,7 @@ export function setQuality(quality: StreamQuality) {
   if (!t || !audio.src) return;
   const at = audio.currentTime;
   const wasPlaying = !audio.paused;
-  loadAt(get().index, wasPlaying).then(() => at > 1 && seek(at));
+  void loadAt(get().index, wasPlaying, 0, { position: at });
 }
 
 /** The speeds offered (Sound settings). */
@@ -1410,7 +1454,7 @@ audio.addEventListener('loadedmetadata', () => {
 });
 audio.addEventListener('timeupdate', () => {
   // The iPhone's previous file can keep playing while the new track is still opening.
-  if (crossLoading || elsewhere || (isIos && opening !== 0 && opening === loadSeq)) return;
+  if (crossLoading || elsewhere || (isIos && opening)) return;
   const t = audio.currentTime;
   const delta = t - lastTime;
   if (!audio.paused && delta > 0 && delta < 2) {
@@ -1456,7 +1500,7 @@ audio.addEventListener('timeupdate', () => {
 });
 audio.addEventListener('ended', () => {
   // While the new track opens, the old track's end cannot advance the new queue.
-  if (crossLoading || (isIos && opening !== 0 && opening === loadSeq)) return;
+  if (crossLoading || (isIos && opening)) return;
   // Its end was counted when the crossfade set off: only the stop is left.
   if (endsHere) {
     endsHere = false;
@@ -1488,7 +1532,7 @@ audio.addEventListener('error', () => {
     freshTried = t.id;
     prefetched.delete(t.id);
     const at = audio.currentTime;
-    loadAt(get().index).then(() => at > 1 && seek(at));
+    void loadAt(get().index, true, 0, { position: at });
     return;
   }
   wouldNotPlay(t, get().index, loadSeq, new Error(audio.error?.message || tr().player.cantPlay(t.title)));
@@ -1567,6 +1611,7 @@ export function warmWave() {
 /** A queue put in place, paused, its track not loaded yet (Play loads it): the last run's, or
  * another device's. A wave goes on from where it was: a new session with Yandex starts with the next fill. */
 function placeSession(queue: Track[], index: number, title: string, label?: ListLabel, wave?: Source) {
+  listQueue = null;
   if (wave?.kind === 'wave') {
     engine = makeStation(wave);
     set({ queue, index, source: wave, duration: (queue[index].durationMs || 0) / 1000 });
@@ -1575,6 +1620,36 @@ function placeSession(queue: Track[], index: number, title: string, label?: List
     set({ queue, index, source: { kind: 'list', title, label }, duration: (queue[index].durationMs || 0) / 1000 });
   }
   updateMediaSession(queue[index]);
+}
+
+/** Stop playback and pending commands before another account can be shown. */
+export async function resetPlayback() {
+  beginCommand();
+  engine = null;
+  elsewhere = null;
+  together = null;
+  forgetResume();
+  setSleep(null);
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = null;
+  if (mixTimer) clearTimeout(mixTimer);
+  mixTimer = null;
+  crossLoading = null;
+  listQueue = null;
+  unshuffled = null;
+  albumLevel = null;
+  resumeAt = null;
+  stale = true;
+  listened = 0;
+  remoteHistoryAt = 0;
+  freshTried = null;
+  prefetched.clear();
+  audio.pause();
+  setLocalAudio(null);
+  storage.removeItem('player.session');
+  set({ source: null, queue: [], index: -1, position: 0, duration: 0, playing: false, loading: false, shuffle: false, waveStats: null, stream: null, error: null });
+  if (isIos) await (audio as unknown as NativeAudio).reset();
+  else if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
 }
 
 /** Restore the last queue (paused) so the app opens where you left off. */
@@ -1633,7 +1708,7 @@ function told<T>(how: ChangeHow, load: () => T): T {
 export const exactPosition = () => audio.currentTime;
 
 /** The track playing is opening or waiting for data: its place is not to be corrected now. */
-export const isSettling = () => opening !== 0 || get().loading || stale;
+export const isSettling = () => opening !== null || get().loading || stale;
 
 /** The room's speed: 1 nudged a little (together/room.ts's correction), the pitch kept. */
 export function nudge(rate: number) {
@@ -1670,7 +1745,7 @@ export function follow(s: { queue: Track[]; index: number; title: string }, seco
     const source = wave ?? { kind: 'list' as const, title: s.title };
     if (cur && String(cur.id) === String(t.id) && !stale && audio.src) {
       set({ queue: s.queue, index: s.index, source });
-      if (play && audio.paused && opening === 0) audio.play().catch(() => {});
+      if (play && audio.paused && !opening) audio.play().catch(() => {});
       if (!play && !audio.paused) audio.pause();
       if (Math.abs(audio.currentTime - seconds) > 0.4) followSeek(seconds);
       return;
@@ -1678,6 +1753,7 @@ export function follow(s: { queue: Track[]; index: number; title: string }, seco
     finishCurrent(false);
     forgetResume();
     if (!wave) engine = null;
+    listQueue = null;
     unshuffled = null;
     set({ queue: s.queue, index: s.index, source, shuffle: false, error: null });
     stale = false;
@@ -1710,7 +1786,7 @@ export function controlElsewhere(e: Elsewhere | null) {
     finishCurrent(false);
     listened = 0;
     forgetResume();
-    ++loadSeq;
+    beginCommand();
     audio.pause();
     stale = true;
     unshuffled = null;
@@ -1745,7 +1821,7 @@ export function takeOver(s: { queue: Track[]; index: number; title: string; labe
     finishCurrent(false);
     listened = 0;
     forgetResume();
-    ++loadSeq;
+    beginCommand();
     audio.pause();
   }
   unshuffled = null;

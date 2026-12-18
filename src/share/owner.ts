@@ -1,11 +1,5 @@
-// Shared uploads, the owner's side (shared.ts says what for): every playlist of the user's with his
-// own uploads in it goes into the "shared" folder of Oni's folder on his Yandex Disk — a file per
-// track (one for a track in two playlists) and index.json — the folder is opened by a link, and
-// the link goes, hidden, into the description of each of his playlists (mark.ts), so a friend he
-// sends any of them finds it. What left the playlists leaves the folder, unless a kept backup copy
-// names it: the backup keeps its uploads here too, a track once (backup.ts). Any device does it: the
-// Disk fetches each file itself from the upload's stream (the user, 26.10.2026: "why only the PC?").
-
+// A public view of the user's uploads. Only tracks in an open playlist or Liked belong in
+// "published". Backups and the older mixed folder have no role in this list.
 import { create } from 'zustand';
 import { api, storage, transport } from '../api/client.ts';
 import type { Playlist, Track } from '../api/types.ts';
@@ -13,7 +7,7 @@ import { disk, useSync } from '../sync/index.ts';
 import { readMark, withMark } from './mark.ts';
 import { tr } from '../i18n.ts';
 import { linkId } from '../together/disk.ts';
-import { fileOf, INDEX, LINK_FILE, LINK_INFO, LINK_LIFE, LINKS, SHARED, sharedTracks, sweepLinks, type SharedIndex, type SharedPlaylist } from './shared.ts';
+import { fileOf, INDEX, LEGACY_SHARED, LINK_FILE, LINK_INFO, LINK_LIFE, LINKS, SHARED, sharedTracks, sweepLinks, type SharedIndex, type SharedPlaylist } from './shared.ts';
 
 export { fileOf };
 
@@ -41,15 +35,13 @@ export interface ShareState {
 // first (the user, 26.10.2026: "the main new thing"; switched off by hand, it stays off).
 export const useShare = create<ShareState>(() => ({ on: storage.getItem(ON) !== '0', busy: false, done: 0, total: 0, at: null, tracks: 0, playlists: 0, error: null }));
 
-export function setSharing(on: boolean) {
-  storage.setItem(ON, on ? '1' : '0');
-  useShare.setState({ on });
-  void (on ? shareUploads() : unshare());
+/** A playlist's tracks, whole (a big one comes as ids: the rest asked for). */
+export async function tracksOf(pl: Playlist, check = () => {}): Promise<Track[]> {
+  return resolveTracks(await api.playlist(pl.uid, pl.kind), check);
 }
 
-/** A playlist's tracks, whole (a big one comes as ids: the rest asked for). */
-export async function tracksOf(pl: Playlist): Promise<Track[]> {
-  const full = await api.playlist(pl.uid, pl.kind);
+async function resolveTracks(full: Playlist, check: () => void) {
+  check();
   const items = full.tracks ?? [];
   const missing = items.filter((i) => !i.track).map((i) => String(i.id));
   const fetched = missing.length ? await api.tracks(missing) : [];
@@ -61,8 +53,9 @@ export const isUpload = (t: Track) => t.trackSource === 'UGC';
 
 /** Liked in its order: the uploads whole (they are few), the rest only as ids, which is all a place
  * needs. Liked is no playlist of `api.playlists`, and its description holds no mark. */
-async function likedList(): Promise<Track[]> {
+async function likedList(check: () => void): Promise<Track[]> {
   const ids = (await api.likedTrackKeys()).map((k) => k.split(':')[0]);
+  check();
   const named = ids.filter((id) => !/^\d+$/.test(id));
   const uploads = named.length ? await api.tracks(named) : [];
   const byId = new Map(uploads.map((t) => [String(t.id), t]));
@@ -72,35 +65,260 @@ async function likedList(): Promise<Track[]> {
 /** An upload put on the Disk as `path`, the Disk fetching it from Yandex itself. */
 export const sendUpload = (path: string, id: string) => disk.uploadFresh(path, async () => (await api.stream(id)).url);
 
+/** Every connected device observes the same decision. A command awaiting delivery survives a
+ * restart. The version invalidates already-started local uploads before the next request. */
+const POLICY = 'sharing.json';
+const PENDING = 'share.pending';
+const RETRY = 30_000;
+const POLL = 60_000;
+const SWEEP = 60 * 60_000;
+type Decision = { v: 1; uid: string; on: boolean; at: number };
+let account = '';
+let version = 0;
+let session = 0;
 let running: Promise<void> | null = null;
+let again = false;
+let timer: ReturnType<typeof setTimeout> | null = null;
+let soon: ReturnType<typeof setTimeout> | null = null;
+let sweepAt = 0;
+const linking = new Map<string, Promise<{ key: string; until: number }>>();
 
-/** Brings the shared folder up to date with the playlists (one round at a time). */
-export function shareUploads(): Promise<void> {
-  if (!useShare.getState().on || !useSync.getState().connected) return Promise.resolve();
-  // and the links past their time go: this is what runs at each start of Oni
-  running ??= round().then(() => sweepLinks(disk, LINKS)).catch(() => {}).finally(() => (running = null));
-  return running;
+const message = (e: unknown) => e instanceof Error ? e.message : String(e);
+
+function checkAt(current: number) {
+  return () => {
+    if (version !== current) throw new Error('Sharing stopped');
+  };
 }
 
-/** An upload's own open folder (shared.ts, `trackByLink`), made once; its key for the link and till
- * when it lasts (sent again, it lasts longer). The file is kept apart from the shared folder: the link
- * goes on working when the track leaves its playlist. */
-export async function uploadLink(t: Track, root = LINKS, now = Date.now()) {
+class WrongAccount extends Error {}
+
+function decision(raw: string | null): Decision | null {
+  if (raw === null) return null;
+  const item = JSON.parse(raw);
+  if (item?.uid && item.uid !== account) throw new WrongAccount('Sharing account changed');
+  if (item?.v !== 1 || !item.uid || !Number.isFinite(item.at) || typeof item.on !== 'boolean') {
+    throw new Error('Invalid sharing settings on Disk');
+  }
+  return item;
+}
+
+function schedule(delay = POLL) {
+  if (timer) clearTimeout(timer);
+  if (!account) return;
+  timer = setTimeout(() => { void refresh(false); }, delay);
+}
+
+export function startSharing(uid: string | number) {
+  stopSharing();
+  if (transport.testMode) return Promise.resolve();
+  account = String(uid);
+  useShare.setState({ on: storage.getItem(ON) !== '0', error: null });
+  return shareUploads();
+}
+
+export function stopSharing() {
+  version++;
+  session++;
+  if (timer) clearTimeout(timer);
+  if (soon) clearTimeout(soon);
+  timer = soon = null;
+  account = '';
+  running = null;
+  linking.clear();
+  again = false;
+  sweepAt = 0;
+  useShare.setState({ busy: false, error: null, at: null, done: 0, total: 0, tracks: 0, playlists: 0 });
+}
+
+export function setSharing(on: boolean) {
+  if (!account) return Promise.resolve();
+  const pending: Decision = { v: 1, uid: account, on, at: Date.now() };
+  storage.setItem(PENDING, JSON.stringify(pending));
+  storage.setItem(ON, on ? '1' : '0');
+  if (!on) storage.removeItem(MADE_LINKS);
+  useShare.setState({ on, busy: true, error: null });
+  version++;
+  return shareUploads();
+}
+
+async function remoteDecision(check: () => void) {
+  const policy = decision(await disk.readOptional(POLICY));
+  check();
+  return policy;
+}
+
+async function checkPublishing(check: () => void) {
+  check();
+  if (!account || !useShare.getState().on || !(await remoteDecision(check))?.on) throw new Error('Sharing disabled');
+}
+
+/** A local toggle cancels the old round. The closing round runs after the old Disk request settles,
+ * so even a delayed publish cannot reopen the folder. */
+export function shareUploads() {
+  return refresh(true);
+}
+
+function refresh(full: boolean): Promise<void> {
+  if (!account || !useSync.getState().connected) return Promise.resolve();
+  if (running) {
+    again ||= full;
+    return running;
+  }
+  const id = session;
+  const job = (async () => {
+    do {
+      again = false;
+      const current = version;
+      const check = checkAt(current);
+      try {
+        await update(full, check);
+        check();
+        schedule(Math.min(POLL, Math.max(1000, sweepAt - Date.now())));
+      } catch (e) {
+        if (current === version) {
+          useShare.setState({ busy: false, error: message(e) });
+          schedule(RETRY);
+        }
+      }
+      full = true;
+    } while (again && id === session);
+  })().finally(() => {
+    if (id === session) running = null;
+  });
+  running = job;
+  return job;
+}
+
+async function update(full: boolean, check: () => void) {
+  const was = useShare.getState();
+  let pending: Decision | null;
+  let remote: Decision | null;
+  try {
+    pending = decision(storage.getItem(PENDING));
+    remote = await remoteDecision(check);
+  } catch (e) {
+    check();
+    if (e instanceof WrongAccount) throw e;
+    // A settings read failure must never block a requested revocation.
+    if (!was.on) await unshare(check);
+    else await disk.unpublish(LEGACY_SHARED);
+    throw e;
+  }
+  const local = pending && (!remote || pending.at >= remote.at) ? pending : null;
+  const desired = local ?? remote ?? { v: 1, uid: account, on: was.on, at: 0 };
+  const changed = desired.on !== was.on;
+  if (changed) {
+    storage.setItem(ON, desired.on ? '1' : '0');
+    useShare.setState({ on: desired.on });
+  }
+  if (local || !remote) {
+    try {
+      await disk.write(POLICY, JSON.stringify(desired), Boolean(remote));
+    } catch (e) {
+      check();
+      if (!desired.on) await unshare(check);
+      else await disk.unpublish(LEGACY_SHARED);
+      throw e;
+    }
+  }
+  check();
+  if (pending) storage.removeItem(PENDING);
+  const sync = full || changed || Boolean(was.error);
+  if (!desired.on) {
+    if (sync || Date.now() >= sweepAt) {
+      useShare.setState({ busy: true });
+      // Link creation is independent of playlist publication. Close after its last request.
+      await Promise.allSettled(linking.values());
+      check();
+      await unshare(check);
+      check();
+      useShare.setState({ busy: false, at: null, tracks: 0, playlists: 0, error: null });
+      sweepAt = Date.now() + SWEEP;
+    }
+    return;
+  }
+  // Old installations stored private audio in a published folder. Never move or delete it.
+  if (sync) await disk.unpublish(LEGACY_SHARED);
+  check();
+  let cleanupError: unknown;
+  if (Date.now() >= sweepAt || sync) {
+    try {
+      const result = await sweepLinks(disk, LINKS, Date.now(), check);
+      check();
+      cleanupError = result.failures[0];
+      sweepAt = Math.min(result.next, Date.now() + SWEEP);
+    } catch (e) {
+      cleanupError = e;
+    }
+  }
+  check();
+  if (sync) {
+    const link = await round({}, check);
+    check();
+    if (!link) {
+      // A failed refresh could leave a formerly public track accessible. Fail closed.
+      await disk.unpublish(SHARED);
+      throw new Error(useShare.getState().error ?? 'Sharing failed');
+    }
+  }
+  if (cleanupError) throw cleanupError;
+}
+
+export function uploadLink(t: Track, root = LINKS, now = Date.now()) {
+  if (transport.testMode && !root.startsWith('links-e2e-')) return Promise.reject(new Error('A test needs its own links folder'));
+  const key = `${root}/${t.id}`;
+  const previous = linking.get(key);
+  if (previous) return previous;
+  const job = makeLink(t, root, now, checkAt(version)).finally(() => {
+    if (linking.get(key) === job) linking.delete(key);
+  });
+  linking.set(key, job);
+  return job;
+}
+
+async function makeLink(t: Track, root: string, now: number, check: () => void) {
+  if (root === LINKS) await checkPublishing(check);
   const folder = `${root}/${t.id}`;
   await disk.mkdir(root);
+  check();
   await disk.mkdir(folder);
+  check();
   const account = await api.account();
+  check();
   const { after: _, file: __, ...track } = sharedTracks([t])[0];
   const until = now + LINK_LIFE;
   // the info first: a folder with it is one being made or made, not a leftover (sweepLinks)
   await disk.write(`${folder}/${LINK_INFO}`, JSON.stringify({ v: 1, owner: account.displayName || account.login || '', until, track }));
-  if (!(await disk.folder(folder)).some((f) => f.name === LINK_FILE)) await sendUpload(`${folder}/${LINK_FILE}`, String(t.id));
+  check();
+  if (!(await disk.folder(folder)).some((f) => f.name === LINK_FILE)) {
+    check();
+    await sendUpload(`${folder}/${LINK_FILE}`, String(t.id));
+  }
+  check();
+  if (root === LINKS) await checkPublishing(check);
   const key = linkId(await disk.publish(folder));
+  check();
+  if (root === LINKS) {
+    try {
+      await checkPublishing(check);
+    } catch (e) {
+      check();
+      await disk.unpublish(folder);
+      throw e;
+    }
+  }
   if (!key) throw new Error('the Disk gave no link');
   return { key, until };
 }
 
-let soon: ReturnType<typeof setTimeout> | null = null;
+/** Visibility changes cannot wait for the next playlist refresh. Cancel any older publication. */
+export function refreshVisibility() {
+  if (transport.testMode || !account || !useShare.getState().on) return;
+  if (soon) clearTimeout(soon);
+  version++;
+  void shareUploads();
+}
 
 /** A playlist changed by hand: a friend sees it so a little later, not at the next start. Once for a
  * few changes in a row (not from a test run: it would mark the account's playlists). */
@@ -120,11 +338,14 @@ export interface RoundOptions {
 }
 
 /** One round; the link of the folder (null when it failed: `useShare` says why). */
-export async function round(opts: RoundOptions = {}): Promise<string | null> {
+export async function round(opts: RoundOptions = {}, check = checkAt(version)): Promise<string | null> {
   const folder = opts.folder ?? SHARED;
+  if (transport.testMode && (!opts.folder?.startsWith('shared-e2e-') || opts.mark !== false)) throw new Error('A test needs its own shared folder');
   useShare.setState({ busy: true, done: 0, total: 0, error: null });
   try {
-    const account = await api.account();
+    const ownerAccount = await api.account();
+    check();
+    if (!opts.folder && String(ownerAccount.uid) !== account) throw new Error('Sharing account changed');
     const mine = (await api.playlists()).filter((p) => !opts.only || opts.only.map(String).includes(String(p.kind)));
     const shared: SharedPlaylist[] = [];
     const wanted = new Map<string, Track>();
@@ -134,46 +355,78 @@ export async function round(opts: RoundOptions = {}): Promise<string | null> {
       shared.push({ kind, title, tracks: sharedTracks(all).slice(0, uploads.length) });
       for (const t of uploads) wanted.set(fileOf(t), t);
     };
-    // private: closed to a friend, its uploads too (the user, 2.11.2026: the switch takes access away)
-    for (const pl of mine) if (opts.only || pl.visibility !== 'private') add(pl.kind, pl.title, await tracksOf(pl));
-    // a friend's "main playlist" may well be one's Liked (the user, 2.11.2026)
-    if (!opts.only) add(LIKED, tr().common.liked, await likedList());
+    // A heart alone must not undo the lock on a private upload. For a song in two playlists
+    // an explicitly public one is a separate reason to share it. Unknown visibility stays shut.
+    const closedIds = new Set<string>();
+    const openIds = new Set<string>();
+    for (const pl of mine) {
+      check();
+      const open = pl.visibility === 'public';
+      const full = await api.playlist(pl.uid, pl.kind, open);
+      check();
+      if (!Array.isArray(full.tracks) && full.trackCount !== 0) throw new Error('Incomplete playlist');
+      if (!open || (full.visibility !== undefined && full.visibility !== 'public')) {
+        for (const row of full.tracks ?? []) closedIds.add(String(row.track?.id ?? row.id));
+      } else {
+        const all = await resolveTracks(full, check);
+        for (const t of all.filter(isUpload)) openIds.add(String(t.id));
+        add(pl.kind, pl.title, all);
+      }
+    }
+    check();
+    if (!opts.only) {
+      const liked = await likedList(check);
+      add(LIKED, tr().common.liked, liked.filter((t) => !closedIds.has(String(t.id)) || openIds.has(String(t.id))));
+    }
+    check();
     await disk.mkdir(folder);
+    check();
     const there = new Set((await disk.folder(folder)).map((f) => f.name));
     const send = [...wanted].filter(([file]) => !there.has(file));
     // what left every playlist leaves the folder first, so a round cut short (no answer) frees the room too
     const left = [...there].filter((name) => name !== INDEX && !wanted.has(name));
-    const kept = left.length ? await import('../backup/backup.ts').then((m) => m.keptUploads()).catch(() => null) : null;
     for (const name of left) {
-      if (!kept || kept.has(name.replace(/\.mp3$/, ''))) continue;
+      check();
+      if (!/^[\w-]+\.mp3$/.test(name)) throw new Error('Unexpected shared file');
       await disk.remove(`${folder}/${name}`);
       there.delete(name);
     }
+    check();
+    if (!opts.folder && (await disk.folders(folder)).length) throw new Error('Unexpected shared folder');
+    check();
     useShare.setState({ total: send.length });
     // The index lists what is in the folder already, so a friend sees the first tracks at once and
     // the rest as they come (the user, 27.10.2026: "why not as soon as the first track is there?");
     // `pending`: how many are still on their way (the friend's page looks again while there are).
-    const owner = { uid: account.uid, name: account.displayName || account.login || '' };
+    const owner = { uid: ownerAccount.uid, name: ownerAccount.displayName || ownerAccount.login || '' };
     const present = new Set([...there].filter((name) => wanted.has(name)));
     const writeIndex = (pending: number) => {
+      check();
       const playlists = shared.map((p) => ({ ...p, tracks: p.tracks.filter((x) => present.has(x.file)) })).filter((p) => p.tracks.length);
       const index: SharedIndex = { v: 1, owner, updated: Date.now(), playlists, ...(pending ? { pending } : {}) };
       return disk.write(`${folder}/${INDEX}`, JSON.stringify(index));
     };
     await writeIndex(send.length);
     // the folder opened and marked first: the button shows to a friend while the files go up
+    check();
+    if (!opts.folder) await checkPublishing(check);
     const link = await disk.publish(folder);
+    check();
+    if (!opts.folder) await checkPublishing(check);
     if (opts.mark !== false) {
       storage.setItem(LINK, link);
       // the hidden mark in each of the user's playlists (those that have it already are left alone)
       for (const pl of mine) {
+        check();
         if (readMark(pl.description) === link) continue;
         await api.setPlaylistDescription(pl.kind, withMark(pl.description, link));
       }
     }
     let written = Date.now();
     for (const [i, [file, t]] of send.entries()) {
+      check();
       await sendUpload(`${folder}/${file}`, String(t.id));
+      check();
       present.add(file);
       useShare.setState((s) => ({ done: s.done + 1 }));
       // the index again after the first track, then every few or every 10 s
@@ -184,29 +437,36 @@ export async function round(opts: RoundOptions = {}): Promise<string | null> {
       }
     }
     await writeIndex(0);
+    check();
     useShare.setState({ at: Date.now(), tracks: wanted.size, playlists: shared.length });
     return link;
   } catch (e) {
+    check();
     useShare.setState({ error: e instanceof Error ? e.message : String(e) });
     return null;
   } finally {
+    check();
     useShare.setState({ busy: false });
   }
 }
 
-/** Sharing off: the marks leave the playlists and the folder is closed; its tracks stay for the
- * backup, which takes away those it does not need. */
-async function unshare() {
-  try {
-    for (const pl of await api.playlists()) if (readMark(pl.description)) await api.setPlaylistDescription(pl.kind, withMark(pl.description, null));
-    await disk.unpublish(SHARED);
-    await disk.remove(`${SHARED}/${INDEX}`);
-    // the links to single tracks go too: sharing off means nothing is open
-    await disk.remove(LINKS);
-    storage.setItem(LINK, '');
-    storage.setItem(MADE_LINKS, '');
-    useShare.setState({ at: null, tracks: 0, playlists: 0, error: null });
-  } catch (e) {
-    useShare.setState({ error: e instanceof Error ? e.message : String(e) });
+/** Access is controlled by Disk. A failed playlist edit must never prevent revocation. */
+async function unshare(check: () => void) {
+  check();
+  storage.removeItem(MADE_LINKS);
+  const closing = await Promise.allSettled([
+    disk.unpublish(SHARED),
+    disk.unpublish(LEGACY_SHARED),
+    sweepLinks(disk, LINKS, Date.now(), check, true).then(({ failures }) => {
+      if (failures.length) throw failures[0];
+    }),
+  ]);
+  check();
+  const failed = closing.find((result) => result.status === 'rejected');
+  if (failed) throw failed.reason;
+  storage.removeItem(LINK);
+  for (const pl of await api.playlists()) {
+    check();
+    if (readMark(pl.description)) await api.setPlaylistDescription(pl.kind, withMark(pl.description, null));
   }
 }

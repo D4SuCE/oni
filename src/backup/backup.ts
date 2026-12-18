@@ -5,9 +5,9 @@
 // Then (the user: "keep the likes, add the downloaded list, and the uploads by playlist as the
 // songs themselves"): each device's downloaded tracks, as a list to download again, and the user's
 // own uploaded mp3s as files, so a playlist whose uploads are gone from Yandex comes back with them.
-// The Disk fetches the files itself (any device). A track is kept once, in the shared folder beside
-// the files a friend plays (the user, 27.10.2026: not both there and in backup/uploads, the copies'
-// own folders before); a file stays while any kept copy names it, shared or not.
+// Only private files go into the archive. Public copies have a separate lifetime (share/owner.ts).
+// Devices write separate day files, merged on read, so simultaneous backups can never replace
+// each other's downloads. Old YYYY-MM-DD.json files and their audio are still readable.
 
 import { api, storage, transport } from '../api/client.ts';
 import type { Playlist, Track } from '../api/types.ts';
@@ -16,14 +16,12 @@ import { trimTrack } from '../player/recent.ts';
 import { withTitle } from '../share/id3.ts';
 import { visible } from '../share/mark.ts';
 import { fileOf, isUpload, sendUpload, tracksOf } from '../share/owner.ts';
-import { fileName, SHARED } from '../share/shared.ts';
+import { fileName, LEGACY_SHARED } from '../share/shared.ts';
 import { disk, thisDevice } from '../sync/index.ts';
 import { sweepUploads } from './sweep.ts';
 
 export const FOLDER = 'backup';
-/** The uploads' files of the copies made before 27.10.2026, a folder a playlist: they go as their
- * tracks reach the shared folder or no kept copy names them. */
-const UPLOADS = `${FOLDER}/uploads`;
+const AUDIO = `${FOLDER}/audio`;
 const KEEP = 14;
 const DONE = 'backup.day';
 
@@ -80,12 +78,14 @@ const keyOf = (x: BackupItem) => (x.albumId ? `${x.id}:${x.albumId}` : x.id);
 const canUploadAgain = () => Boolean(transport.canUpload && transport.fetchBytes);
 
 /** The library as it is now; with the own uploads met in the playlists. */
-async function take(now: number) {
+async function take(now: number, check = () => {}) {
   const likes = await api.likedTrackKeys();
+  check();
   const playlists: Backup['playlists'] = [];
   const uploads: Track[] = [];
   for (const pl of await api.playlists()) {
-    const tracks = await tracksOf(pl);
+    check();
+    const tracks = await tracksOf(pl, check);
     playlists.push({ kind: pl.kind, title: pl.title, description: visible(pl.description) || undefined, tracks: tracks.map(itemOfTrack) });
     uploads.push(...tracks.filter(isUpload));
   }
@@ -99,76 +99,171 @@ export async function snapshot(now = Date.now()): Promise<Backup> {
   return (await take(now)).backup;
 }
 
-/** Puts the uploads' files in place for a copy, one a track, in the shared folder (`pool`): a file
- * there already stays, one an earlier copy kept elsewhere is moved in by Disk itself, a new one is
- * sent. A track that fails is left out (tried the next day). */
-export async function keepUploads(met: Track[], before: Backup['uploads'] = {}, pool = SHARED): Promise<Record<string, BackupUpload>> {
+/** Keep the old source intact, even if a copy is interrupted. Old archives still refer to it. */
+export async function keepUploads(met: Track[], before: Backup['uploads'] = {}, pool = AUDIO, check = () => {}): Promise<Record<string, BackupUpload>> {
   const out: Record<string, BackupUpload> = {};
   if (!met.length) return out;
+  check();
   await disk.mkdir(pool);
-  const there = new Set((await disk.folder(pool)).map((f) => f.name));
+  check();
+  const there = new Set((await disk.folder(pool)).filter((f) => f.size > 0).map((f) => f.name));
   for (const t of met) {
+    check();
     const id = String(t.id);
-    if (out[id]) continue;
+    if (out[id] || !/^[\w-]+$/.test(id)) continue;
     const path = `${pool}/${fileOf(t)}`;
     try {
       if (!there.has(fileOf(t))) {
-        let moved = false;
-        for (const f of before[id]?.files ?? []) if (!moved && f !== path) moved = await disk.move(f, path).then(() => true, () => false);
-        if (!moved) await sendUpload(path, id);
+        let copied = false;
+        for (const f of before[id]?.files ?? []) {
+          if (f === path) continue;
+          check();
+          // Never move a former public file. A kept backup may name it as its only source.
+          if (pool === AUDIO && f !== `${LEGACY_SHARED}/${fileOf(t)}` && !f.startsWith('backup/uploads/')) continue;
+          copied = await disk.copy(f, path, false).then(() => true, () => false);
+          if (copied) break;
+        }
+        check();
+        if (!copied) await sendUpload(path, id);
         there.add(fileOf(t));
       }
       out[id] = { title: t.title, artists: (t.artists ?? []).map((a) => a.name), files: [path] };
     } catch (e) {
+      check();
       console.warn('backup: an upload not kept', id, e);
     }
   }
   return out;
 }
 
-/** The uploads the kept copies name, by track id: their files stay in the shared folder after the
- * tracks leave the playlists (null: a copy would not read, so none may go). */
-export async function keptUploads(): Promise<Set<string> | null> {
-  const copies = await Promise.all((await list()).map((d) => read(d).catch(() => null)));
-  return copies.every(Boolean) ? new Set(copies.flatMap((c) => Object.keys(c!.uploads ?? {}))) : null;
+let generation = 0;
+let working: Promise<boolean> | null = null;
+
+/** Invalidate pending work immediately. Requests already sent are not repeated on another Disk. */
+export function stopBackup() {
+  generation++;
+  working = null;
 }
 
-/** Once a day (a device that made today's copy does not make it again); the oldest beyond a
- * fortnight go. Another device's part of today's copy (its downloads; the desktop's files) stays.
- * Quietly: a backup that fails is tried the next day. */
-export async function backUp(now = Date.now()) {
+export function backUp(now = Date.now()) {
+  if (transport.testMode) return Promise.resolve(false);
+  const token = generation;
+  const check = () => {
+    if (generation !== token) throw new Error('Backup stopped');
+  };
+  working ??= writeDay(now, check).finally(() => {
+    if (generation === token) working = null;
+  });
+  return working;
+}
+
+const dayFile = /^(\d{4}-\d{2}-\d{2})(?:\.[\w-]+)?\.json$/;
+async function catalog() {
+  const dates = new Map<string, string[]>();
+  for (const { name } of await disk.folder(FOLDER)) {
+    const day = dayFile.exec(name)?.[1];
+    if (!day) continue;
+    if (!dates.has(day)) dates.set(day, []);
+    dates.get(day)!.push(name);
+  }
+  return dates;
+}
+
+async function writeDay(now: number, check: () => void) {
   const day = dayOf(now);
   if (storage.getItem(DONE) === day) return false;
   await disk.mkdir(FOLDER);
-  const { backup, uploads } = await take(now);
-  const days = await list();
-  const today = days.includes(day) ? await read(day).catch(() => null) : null;
-  const last = today ?? (days.length ? await read(days[0]).catch(() => null) : null);
-  backup.downloads = { ...today?.downloads, ...backup.downloads };
-  backup.uploads = await keepUploads(uploads, last?.uploads);
-  await disk.write(`${FOLDER}/${day}.json`, JSON.stringify(backup));
+  check();
+  const dates = await catalog();
+  const days = [...dates.keys()].sort().reverse();
+  const name = `${day}.${thisDevice.id}.json`;
+  // A read error (including invalid JSON or a newer format) must never be treated as absence.
+  check();
+  const last = days.length ? await readFiles(dates.get(days[0])!) : null;
+  check();
+  if (dates.get(day)?.includes(name)) return false;
+  const { backup, uploads } = await take(now, check);
+  check();
+  backup.uploads = await keepUploads(uploads, last?.uploads, AUDIO, check);
+  check();
+  await disk.write(`${FOLDER}/${name}`, JSON.stringify(backup), false);
+  check();
+  // Do not prune anything unless this device can read back what it just wrote.
+  const verified = await readFiles([name]);
+  check();
+  if (JSON.stringify(verified) !== JSON.stringify(backup)) throw new Error('Backup verification failed');
   storage.setItem(DONE, day);
+
   const old = days.filter((d) => d !== day).slice(KEEP - 1);
-  for (const d of old) await disk.remove(`${FOLDER}/${d}.json`);
-  const kept = [backup, ...(await Promise.all(days.filter((d) => d !== day && !old.includes(d)).map((d) => read(d).catch(() => null))))];
-  // a copy that would not read: its files are not known, so nothing is swept this time
-  if (kept.every(Boolean)) await sweepUploads(disk, kept as Backup[], new Set(uploads.map((t) => String(t.id))), { pool: SHARED, old: UPLOADS });
+  const kept = [backup];
+  for (const d of days) {
+    check();
+    if (!old.includes(d)) kept.push(await readFiles(dates.get(d)!));
+  }
+  // Another device may still be uploading its files. Only sweep audio referenced by the expired
+  // copies, never arbitrary unreferenced files that could be part of an unfinished backup.
+  const expired = new Set<string>();
+  for (const d of old) {
+    check();
+    if (d >= day) continue;
+    const names = dates.get(d)!;
+    for (const file of names) {
+      check();
+      const copy = await readFiles([file]);
+      for (const id of Object.keys(copy.uploads ?? {})) expired.add(id);
+    }
+    for (const file of names) {
+      check();
+      await disk.remove(`${FOLDER}/${file}`);
+    }
+  }
+  if (expired.size) {
+    check();
+    await sweepUploads({
+      folder: async (path) => (await disk.folder(path)).filter((f) => expired.has(f.name.replace(/\.mp3$/, ''))),
+      folders: async () => [],
+      remove: async (path) => { check(); await disk.remove(path); },
+    }, kept, new Set(uploads.map((t) => String(t.id))), { pool: AUDIO });
+  }
   return true;
 }
 
-/** The days there are copies of, the newest first. */
+/** One row per day, including the single-file backups from earlier versions. */
 export async function list(): Promise<string[]> {
-  return (await disk.folder(FOLDER))
-    .map((f) => f.name.replace(/\.json$/, ''))
-    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
-    .sort()
-    .reverse();
+  return [...(await catalog()).keys()].sort().reverse();
+}
+
+function parseBackup(text: string): Backup {
+  const b = JSON.parse(text) as Backup;
+  if (b?.v !== 1 || !Number.isFinite(b.at) || !Array.isArray(b.likes) || !Array.isArray(b.playlists) ||
+      !b.playlists.every((p) => Array.isArray(p?.tracks)) ||
+      (b.downloads !== undefined && (!b.downloads || typeof b.downloads !== 'object' || Array.isArray(b.downloads) ||
+        !Object.values(b.downloads).every((d) => Array.isArray(d?.tracks)))) ||
+      (b.uploads !== undefined && (!b.uploads || typeof b.uploads !== 'object' || Array.isArray(b.uploads) ||
+        !Object.values(b.uploads).every((u) => Array.isArray(u?.files) && u.files.every((path) => typeof path === 'string'))))) {
+    throw new Error('Not a backup of Oni');
+  }
+  return b;
+}
+
+async function readFiles(files: string[]) {
+  if (!files.length) throw new Error('No backup for that day');
+  const copies = await Promise.all(files.map(async (name) => parseBackup(await disk.read(`${FOLDER}/${name}`))));
+  if (copies.length === 1) return copies[0];
+  copies.sort((a, b) => a.at - b.at);
+  const merged: Backup = { ...copies[copies.length - 1], downloads: {}, uploads: {} };
+  for (const copy of copies) {
+    Object.assign(merged.downloads!, copy.downloads);
+    Object.assign(merged.uploads!, copy.uploads);
+  }
+  return merged;
 }
 
 export async function read(day: string): Promise<Backup> {
-  const b = JSON.parse(await disk.read(`${FOLDER}/${day}.json`)) as Backup;
-  if (b?.v !== 1) throw new Error('not a backup of Oni');
-  return b;
+  const token = generation;
+  const dates = await catalog();
+  if (token !== generation) throw new Error('Backup stopped');
+  return readFiles(dates.get(day) ?? []);
 }
 
 /** A playlist of a copy, as a new playlist (the one there now is left as it is). Own uploads Yandex
@@ -189,9 +284,9 @@ export async function restorePlaylist(b: Backup, kind: number | string, title: s
     const u = b.uploads![x.id];
     try {
       if (!canUploadAgain()) throw new Error('no uploads here');
-      // where the copy kept it, or else the shared folder (an old copy's file goes once it is there)
+      // Older versions consolidated uploads, so the archived path can predate the current file.
       let data: ArrayBuffer | null = null;
-      for (const f of new Set([...u.files, `${SHARED}/${x.id}.mp3`])) data ??= await disk.readBytes(f).catch(() => null);
+      for (const f of new Set([...u.files, `${AUDIO}/${x.id}.mp3`, `${LEGACY_SHARED}/${x.id}.mp3`])) data ??= await disk.readBytes(f).catch(() => null);
       if (!data) throw new Error('the file is not on the Disk');
       // named inside the file too (share/id3.ts): Yandex would take the file's name for the title
       await api.upload({ name: fileName({ title: u.title, artists: u.artists.map((name) => ({ name })) } as Track), data: withTitle(data, u.title, u.artists.join(', ')) }, made);

@@ -4,6 +4,7 @@
 // 26.10.2026: "not found — your own mp3, or wait till Yandex has it"). The waiting list is this
 // device's (kept in its storage); half a year on, a track is given up.
 
+import { tr } from '../i18n.ts';
 import { api, storage } from '../api/client.ts';
 import type { Playlist, Track } from '../api/types.ts';
 import { pick, queryOf, type Match } from './match.ts';
@@ -56,12 +57,45 @@ export async function findAll(list: SourceList, onRow: (i: number, row: Row) => 
 const BATCH = 100;
 
 /** The playlist, made with the chosen tracks in the list's order; the rest wait (see above). */
+const PENDING = 'import.incomplete';
+interface PendingImport {
+  uid: number;
+  kind: number | string;
+  selection: string;
+}
+
 export async function createFrom(title: string, rows: Row[], videos = false): Promise<Playlist> {
-  let pl = await api.createPlaylist(title);
+  const account = await api.account();
   const tracks = rows.map((r) => r.chosen).filter((t): t is Track => Boolean(t));
-  for (let i = 0; i < tracks.length; i += BATCH) pl = await api.addToPlaylist(pl, tracks.slice(i, i + BATCH), pl.trackCount ?? i);
+  const selection = JSON.stringify([title, videos, rows.map((r) => r.chosen ? [r.chosen.id, r.chosen.albums?.[0]?.id] : r.src)]);
+  let pending: PendingImport | null = null;
+  try {
+    pending = JSON.parse(storage.getItem(PENDING) || 'null');
+  } catch {
+    // A corrupt checkpoint cannot safely identify a playlist to append to.
+    throw new Error(tr().transfer.importConflict);
+  }
+  let pl: Playlist;
+  let start = 0;
+  if (pending?.uid === account.uid && pending.selection === selection) {
+    // The last request may have committed even if the response was lost.
+    pl = await api.playlist(pending.uid, pending.kind, false);
+    const existing = pl.tracks;
+    if (!existing || pl.title !== title || (pl.trackCount != null && pl.trackCount !== existing.length) ||
+        existing.some((item, i) => {
+          const t = tracks[i];
+          const album = t?.albums?.[0]?.id;
+          return !t || String(item.id) !== String(t.id) || (album && item.albumId && String(album) !== String(item.albumId));
+        })) throw new Error(tr().transfer.importConflict);
+    start = existing.length;
+  } else {
+    pl = await api.createPlaylist(title);
+    storage.setItem(PENDING, JSON.stringify({ uid: account.uid, kind: pl.kind, selection }));
+  }
+  for (let i = start; i < tracks.length; i += BATCH) pl = await api.addToPlaylist(pl, tracks.slice(i, i + BATCH), i);
   const missing = rows.filter((r) => !r.chosen).map((r) => r.src);
   if (missing.length) wait(pl, missing, videos);
+  storage.removeItem(PENDING);
   return pl;
 }
 
@@ -101,7 +135,8 @@ function wait(pl: Playlist, tracks: SourceTrack[], videos = false) {
  * playlist. Returns what was added, by playlist title (for a note), or null when not yet time.
  */
 export async function checkWaiting(now = Date.now()): Promise<Map<string, number> | null> {
-  const list = waiting().filter((w) => now - w.since < GIVE_UP);
+  const account = await api.account();
+  const list = waiting().filter((w) => String(w.playlist.uid) === String(account.uid) && now - w.since < GIVE_UP);
   if (!list.length) return save(list), null;
   if (now - Number(storage.getItem(CHECKED) || 0) < DAY) return null;
   storage.setItem(CHECKED, String(now));

@@ -1,7 +1,7 @@
 // Showcase screenshots for the releases page (D4SuCE/oni-releases): drives the real app
 // like e2e.mjs (muted, isolated profile, no wave feedback) and saves JPEGs. The account
 // name is taken out of the greeting, and no screen with the account on it is shot.
-// Run: node scripts/screenshots.mjs [out dir]   (needs YANDEX_MUSIC_TOKEN and a fresh `vite build`)
+// Run: node scripts/screenshots.mjs [out dir]   (needs YANDEX_MUSIC_TOKEN and a fresh `vite build --mode e2e`)
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
 import os from 'node:os';

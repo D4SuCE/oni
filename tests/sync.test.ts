@@ -300,5 +300,28 @@ await test('decisions kept before the lists were shared come together on the fir
   assert(!pc2.feedback.isSkipped('10', t), 'the old hidden one not back on the PC');
 });
 
+await test('an unreadable or incompatible own file cannot be overwritten by a new sync', async () => {
+  for (const text of ['{', '{"v":2,"device":{"id":"pc"}}', '{"v":1,"device":{"id":"phone"}}']) {
+    const { disk, files, calls } = fakeDisk();
+    const pc = device('pc', 'electron', disk, () => DAY);
+    files.set(pc.sync.fileName, { text, modified: 'one' });
+    await pc.sync.pull().catch(() => {});
+    await pc.sync.push();
+    assert(!calls.write && files.get(pc.sync.fileName)?.text === text, 'overwrote the unknown own file');
+    files.delete(pc.sync.fileName);
+    assert(await send(pc), 'must retry reading after recovery');
+  }
+});
+
+await test('a disconnect while reading cancels a late restore and the following push', async () => {
+  const { disk, calls } = fakeDisk();
+  const pc = device('pc', 'electron', disk, () => DAY);
+  const pending = pc.sync.pull();
+  pc.sync.clear();
+  await pending;
+  await pc.sync.push();
+  assert(calls.write === 0, 'old round wrote to Disk');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

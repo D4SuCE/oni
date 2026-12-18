@@ -71,9 +71,21 @@ enum NowPlayingShare {
         return true
     }
 
+    // A cover still arriving on a background queue must not restore the old
+    // account's title after sign-out.
+    private static let coverLock = NSLock()
+
+    static func clear() {
+        coverLock.lock()
+        defer { coverLock.unlock() }
+        defaults?.removeObject(forKey: "nowPlaying")
+    }
+
     /// The cover, small, for the widget (it has little memory); marks it as the one for `address`.
     @discardableResult
     static func saveCover(_ image: UIImage, for address: String) -> Bool {
+        coverLock.lock()
+        defer { coverLock.unlock() }
         guard var state = read(), state.cover == address, let file = coverFile else { return false }
         let side: CGFloat = 240
         let small = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in

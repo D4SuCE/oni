@@ -185,9 +185,13 @@ await step('uploaded mp3s are marked in a playlist', async () => {
     }
     return null;
   });
-  if (!found) return console.log('       no own playlist with uploads on this account');
+  if (!found) return { skip: 'no own playlist with uploads on this account' };
   await page.evaluate(({ uid, kind }) => window.__wave.navigate({ name: 'playlist', uid, kind }), found);
   await page.waitForSelector('[data-testid="upload-badge"]', { timeout: 15000 });
+  await page.waitForSelector('[data-testid="list-loading"]', { state: 'detached', timeout: 30000 });
+  const firstUpload = page.locator('.track-row', { has: page.locator('[data-testid="upload-badge"]') }).first();
+  await firstUpload.scrollIntoViewIfNeeded();
+  await firstUpload.locator('.tr-more').waitFor({ state: 'attached' });
   // In front of the title (a long title cuts off its end), with the arrow centred in the square.
   const geometry = await page.evaluate(() => {
     const badge = document.querySelector('[data-testid="upload-badge"]');
@@ -197,7 +201,7 @@ await step('uploaded mp3s are marked in a playlist', async () => {
   });
   if (!geometry.first || Math.abs(geometry.dx) > 0.5 || Math.abs(geometry.dy) > 0.5) throw new Error(`badge: ${JSON.stringify(geometry)}`);
   // What the official app offers for an upload, a link of Oni's own (src/share), and removing it from this playlist.
-  await page.locator('.track-row', { has: page.locator('[data-testid="upload-badge"]') }).first().click({ button: 'right' });
+  await firstUpload.click({ button: 'right' });
   await page.waitForSelector('.menu');
   const items = (await page.locator('.menu .menu-item .menu-label').allInnerTexts()).map((x) => x.trim());
   // The official app's order: like, download, don't recommend, add to playlist, (share,) edit, details.
@@ -206,7 +210,7 @@ await step('uploaded mp3s are marked in a playlist', async () => {
   await page.keyboard.press('Escape');
 
   // Edit: rename, see it in the list, and always put the real name back.
-  const row = page.locator('.track-row', { has: page.locator('[data-testid="upload-badge"]') }).first();
+  const row = firstUpload;
   const original = await page.evaluate(async ({ uid, kind }) => {
     const full = await window.__wave.api.playlist(uid, kind);
     const t = full.tracks.map((x) => x.track).find((t) => t?.trackSource === 'UGC');
@@ -449,7 +453,7 @@ await step('right click: Paste in a text field, a playlist menu on its card and 
 await step('AI music: an AI band\'s page says how many of its tracks are AI, its tracks have the mark; turned off, no mark (slopless.art)', async () => {
   // The Velvet Sundown (Yandex's 24428459), an AI band, 29.10.2026: 3 of its 6 tracks found AI.
   const up = await page.evaluate(() => window.__wave.transport?.request?.({ url: 'https://slopless.art/api/artist/3121' }).then((r) => r.ok).catch(() => false));
-  if (up === false) return console.log('       slopless.art does not answer: nothing to check');
+  if (up === false) return { skip: 'slopless.art does not answer: nothing to check' };
   // The steps after this one go on from the page that was open (Liked): it is opened again at the end.
   const was = await page.evaluate(() => window.__wave.useApp.getState().route);
   await page.evaluate(() => window.__wave.navigate({ name: 'artist', id: 24428459 }));

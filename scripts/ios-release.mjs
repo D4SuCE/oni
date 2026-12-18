@@ -2,15 +2,16 @@
 // (.github/workflows/ios.yml), attaches its unsigned Oni-<version>.ipa to the release in
 // D4SuCE/oni-releases and adds the version to sidestore.json there, the source SideStore
 // polls: it signs the IPA on the phone and keeps it up to date (docs/ios-signing.md, path A).
-// Called by scripts/release.mjs before the release goes public; on its own:
+// Called by scripts/release.mjs. Retry a partial, already public release with:
 //   node scripts/ios-release.mjs v1.4.0
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { RELEASES, finalizeRelease, matchesSource, oniApp, verifyAsset } from './release-status.mjs';
+
 const CODE = 'D4SuCE/oni';
-const RELEASES = 'D4SuCE/oni-releases';
 const SOURCE = 'sidestore.json';
 const RAW = `https://raw.githubusercontent.com/${RELEASES}/main`;
 const WAIT = 40 * 60 * 1000;
@@ -33,82 +34,99 @@ async function finishedRun(tag) {
   throw new Error(`the iOS build for ${tag} did not finish in ${WAIT / 60000} min`);
 }
 
-function emptySource() {
-  const description =
-    'Неофициальный клиент Яндекс Музыки в японском стиле: «Моя волна» без повторов, Daylist, ' +
-    'подборки в духе Spotify. Не связан с Яндексом. Для полных треков нужна подписка Яндекс Плюс.';
-  return {
-    name: 'Oni',
-    identifier: 'io.github.d4suce.oni',
-    subtitle: 'Неофициальный клиент Яндекс Музыки',
-    description,
-    iconURL: `${RAW}/assets/logo.png`,
-    website: `https://github.com/${RELEASES}`,
-    tintColor: 'D9272E',
-    apps: [
-      {
-        name: 'Oni',
-        bundleIdentifier: 'local.wave.player',
-        developerName: 'D4SuCE',
-        subtitle: 'Яндекс Музыка в японском стиле',
-        localizedDescription: description,
-        iconURL: `${RAW}/assets/logo.png`,
-        tintColor: 'D9272E',
-        category: 'entertainment',
-        screenshots: [],
-        versions: [],
-        appPermissions: { entitlements: [], privacy: {} },
-      },
-    ],
-    news: [],
-  };
-}
-
-/** Reads sidestore.json from the releases repo (with its sha for the update), or a fresh one. */
+/** A missing, unreadable or incompatible existing source is not an empty one. */
 function readSource() {
-  try {
-    const file = JSON.parse(gh('api', `repos/${RELEASES}/contents/${SOURCE}`));
-    return { source: JSON.parse(Buffer.from(file.content, 'base64').toString('utf8')), sha: file.sha };
-  } catch {
-    return { source: emptySource(), sha: undefined };
-  }
+  const file = JSON.parse(gh('api', `repos/${RELEASES}/contents/${SOURCE}`));
+  if (!file.sha || !file.content) throw new Error('SideStore source could not be read');
+  return { source: JSON.parse(Buffer.from(file.content, 'base64').toString('utf8')), sha: file.sha };
 }
 
-export async function releaseIos(tag, notes = '') {
-  const version = tag.replace(/^v/, '');
+async function attach(tag) {
   const run = await finishedRun(tag);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oni-ipa-'));
   try {
     gh('run', 'download', String(run.databaseId), '-R', CODE, '-n', 'ios', '-D', dir);
-    const ipa = path.join(dir, `Oni-${version}.ipa`);
-    if (!fs.existsSync(ipa)) throw new Error(`the iOS build of ${tag} has no Oni-${version}.ipa`);
-    gh('release', 'upload', tag, ipa, '-R', RELEASES, '--clobber');
-
-    const { source, sha } = readSource();
-    const app = source.apps[0];
-    app.versions = [
-      {
-        version,
-        buildVersion: String(run.number),
-        date: new Date().toISOString(),
-        // SideStore shows plain text: no markdown headings.
-        localizedDescription: notes.replace(/^#+\s*/gm, '') || `Oni ${version}`,
-        downloadURL: `https://github.com/${RELEASES}/releases/download/${tag}/Oni-${version}.ipa`,
-        size: fs.statSync(ipa).size,
-        minOSVersion: '15.0',
-      },
-      ...app.versions.filter((v) => v.version !== version),
-    ];
-    const body = path.join(dir, 'body.json');
-    fs.writeFileSync(
-      body,
-      JSON.stringify({ message: `SideStore: Oni ${version}`, content: Buffer.from(JSON.stringify(source, null, 2) + '\n').toString('base64'), ...(sha ? { sha } : {}) }),
-    );
-    gh('api', '-X', 'PUT', `repos/${RELEASES}/contents/${SOURCE}`, '--input', body);
-    console.log(`iOS: Oni-${version}.ipa attached, ${SOURCE} updated (build ${run.number})`);
+    const ipa = path.join(dir, `Oni-${tag.slice(1)}.ipa`);
+    if (!fs.statSync(ipa).size || !Number.isInteger(run.number)) throw new Error(`invalid IPA for ${tag}`);
+    gh('release', 'upload', tag, `${ipa}#build-${run.number}`, '-R', RELEASES);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+function updateSource(expected, notes) {
+  const { source, sha } = readSource();
+  const app = oniApp(source);
+  if (matchesSource(source, expected)) return;
+  const { version } = expected;
+  const current = app.versions[0];
+  if (current && !/^\d+\.\d+\.\d+$/.test(current.version)) throw new Error('unexpected SideStore version');
+  if (current && current.version.localeCompare(version, 'en', { numeric: true }) > 0) throw new Error('refusing to roll back SideStore');
+  app.versions = [
+    {
+      ...expected,
+      date: new Date().toISOString(),
+      localizedDescription: notes.replace(/^#+\s*/gm, '') || `Oni ${version}`,
+      minOSVersion: '15.0',
+    },
+    ...app.versions.filter((v) => v.version !== version),
+  ];
+  const body = { message: `SideStore: Oni ${version}`, content: Buffer.from(JSON.stringify(source, null, 2) + '\n').toString('base64'), sha };
+  execFileSync('gh', ['api', '-X', 'PUT', `repos/${RELEASES}/contents/${SOURCE}`, '--input', '-'], { input: JSON.stringify(body), stdio: ['pipe', 'ignore', 'pipe'] });
+}
+
+/** GitHub's download URLs and the raw source can take a moment to become available. */
+async function retry(check) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await check();
+    } catch (e) {
+      if (attempt === 5) throw e;
+      await sleep(3000 * attempt);
+    }
+  }
+}
+
+export function viewRelease(tag) {
+  return JSON.parse(gh('release', 'view', ...(tag ? [tag] : []), '-R', RELEASES, '--json', 'tagName,isDraft,isPrerelease,assets'));
+}
+
+export async function releaseIos(tag, notes = '', { windowsOnly = false, publishDraft = false } = {}) {
+  const initial = viewRelease(tag);
+  if (initial.isDraft && !publishDraft) throw new Error('finish publishing the draft with npm run release first');
+  const status = await finalizeRelease(tag, initial, {
+    attach: () => attach(tag),
+    publish: () => gh('release', 'edit', tag, '-R', RELEASES, '--draft=false', '--latest'),
+    latest: () => retry(() => {
+      const latest = viewRelease();
+      if (latest.tagName !== tag) throw new Error(`${tag} is not the latest public release`);
+      return latest;
+    }),
+    verify: (file) => retry(() => verifyAsset(tag, file)),
+    update: (entry) => updateSource(entry, notes),
+    readPublicSource: (expected) => retry(async () => {
+      const response = await fetch(`${RAW}/${SOURCE}?verify=${Date.now()}`, { signal: AbortSignal.timeout(20_000) });
+      if (!response.ok) throw new Error(`public SideStore source: HTTP ${response.status}`);
+      const result = await response.json();
+      if (!matchesSource(result, expected)) throw new Error('SideStore source is stale');
+      return result;
+    }),
+  }, windowsOnly);
+  const ready = (ok) => ok ? 'verified' : windowsOnly ? 'skipped' : 'unverified';
+  const summary = [
+    `Oni ${tag} — ${status.complete ? 'complete' : status.windows ? 'Windows only' : 'incomplete'}`,
+    `- Windows — ${status.windows ? 'verified' : 'unverified'}`,
+    `- IPA — ${ready(status.ipa)}`,
+    `- SideStore — ${ready(status.sideStore)}`,
+  ].join('\n');
+  console.log(summary);
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n');
+  if (status.error) {
+    console.error(`release: ${status.error}`);
+    console.error(status.windows ? `retry: node scripts/ios-release.mjs ${tag}` : 'retry: npm run release');
+    process.exitCode = 1;
+  }
+  return status;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {

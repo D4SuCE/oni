@@ -5,12 +5,16 @@
 // the user, 25.10.2026). The interface's own small settings ("ui.*") stay in localStorage, read there
 // directly. Without IndexedDB (it failed to open) everything stays in localStorage as before.
 
+import { filePrefix } from './profile.ts';
+
 const DB = 'oni';
 const STORE = 'kv';
 /** Kept in localStorage: read there directly, before anything is loaded (the language, the sidebar, …). */
 const STAYS = (key: string) => key.startsWith('ui.');
 /** Kept only to be quick: made again when gone (let go when localStorage is full). */
-const CACHES = ['recs.v1'];
+const CACHES = [filePrefix + 'recs.v1'];
+// UI choices and the anonymous daily device count belong to this installation.
+const scoped = (key: string) => STAYS(key) || key.startsWith('stats.') && ['stats.off', 'stats.day', 'stats.counts'].includes(key) ? key : filePrefix + key;
 
 let db: IDBDatabase | null = null;
 const memory = new Map<string, string>();
@@ -129,6 +133,7 @@ function writeAgain(key: string, why: unknown) {
 /** Never throws: a broken or full storage must not crash the app. */
 export const storage = {
   getItem(key: string): string | null {
+    key = scoped(key);
     if (db && !STAYS(key)) return memory.get(key) ?? null;
     try {
       return localStorage.getItem(key);
@@ -137,6 +142,7 @@ export const storage = {
     }
   },
   setItem(key: string, value: string) {
+    key = scoped(key);
     if (db && !STAYS(key)) {
       memory.set(key, value);
       write(key);
@@ -162,6 +168,7 @@ export const storage = {
     }
   },
   removeItem(key: string) {
+    key = scoped(key);
     if (db && !STAYS(key)) {
       memory.delete(key);
       write(key);

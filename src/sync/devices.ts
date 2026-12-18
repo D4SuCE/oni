@@ -57,6 +57,7 @@ export class DeviceSync {
    * then nothing is sent: what is here may be less than the file there (the user, 25.10.2026: the
    * phone's storage lost a night of plays, Oni started anew and sent the rest over the file). */
   private restored = false;
+  private generation = 0;
 
   private disk: DiskLike;
   private shared: Shared;
@@ -86,15 +87,20 @@ export class DeviceSync {
     const key = JSON.stringify(body);
     if (key === this.sent) return false;
     const file: DeviceFile = { v: 1, device: this.device, at: this.now(), ...body };
+    const generation = this.generation;
     await this.disk.write(this.fileName, JSON.stringify(file));
+    if (generation !== this.generation) return false;
     this.sent = key;
     return true;
   }
 
   /** Reads the files changed since the last time, and lays the other devices beside this one. */
   async pull(): Promise<void> {
+    const generation = this.generation;
     const all = await this.disk.list();
-    if (!this.restored) await this.restore(all.some((f) => f.name === this.fileName));
+    if (generation !== this.generation) return;
+    if (!this.restored) await this.restore(all.some((f) => f.name === this.fileName), generation);
+    if (generation !== this.generation) return;
     const listed = all.filter((f) => f.name.startsWith(PREFIX) && f.name.endsWith('.json') && f.name !== this.fileName);
     const names = new Set(listed.map((f) => f.name));
     for (const name of this.theirs.keys()) if (!names.has(name)) this.theirs.delete(name);
@@ -102,6 +108,7 @@ export class DeviceSync {
       if (this.theirs.get(f.name)?.modified === f.modified) continue;
       try {
         const file = JSON.parse(await this.disk.read(f.name)) as DeviceFile;
+        if (generation !== this.generation) return;
         // A file of a later Oni (another format) or a broken one is left alone.
         if (file?.v !== 1 || !file.device || file.device.id === this.device.id) continue;
         this.theirs.set(f.name, { modified: f.modified, file });
@@ -114,27 +121,27 @@ export class DeviceSync {
   }
 
   /** This device's own file, once: what it keeps and this one lost comes back here. */
-  private async restore(exists: boolean) {
+  private async restore(exists: boolean, generation: number) {
     if (exists) {
-      let file: DeviceFile | null = null;
-      try {
-        file = JSON.parse(await this.disk.read(this.fileName)) as DeviceFile;
-      } catch (e) {
-        if (!(e instanceof SyntaxError)) throw e; // no network: not read, nothing sent; the next round tries again
-        console.warn(`[sync] ${this.fileName} is not readable, left alone`, e);
+      // Only a known, readable copy grants permission to replace it. A later round retries.
+      const file = JSON.parse(await this.disk.read(this.fileName)) as DeviceFile;
+      if (generation !== this.generation) return;
+      if (file?.v !== 1 || file.device?.id !== this.device.id ||
+          !file.history || typeof file.history !== 'object' || Array.isArray(file.history) ||
+          !Array.isArray(file.log?.plays) || !file.log.tracks || !Array.isArray(file.recent)) {
+        throw new Error('Unrecognized device history. Leaving the original on Disk.');
       }
-      if (file?.v === 1 && file.device?.id === this.device.id) {
-        this.shared.history.restore(file.history ?? {});
-        this.shared.playLog.restore(file.log ?? { plays: [], tracks: {} });
-        this.shared.recent.restore(file.recent ?? []);
-        if (file.feedback) this.shared.feedback?.setRemote([file.feedback]);
-      }
+      this.shared.history.restore(file.history);
+      this.shared.playLog.restore(file.log);
+      this.shared.recent.restore(file.recent);
+      if (file.feedback) this.shared.feedback?.setRemote([file.feedback]);
     }
     this.restored = true;
   }
 
   /** Forgets the other devices (Disk disconnected). */
   clear() {
+    this.generation++;
     this.theirs.clear();
     this.sent = '';
     this.restored = false;

@@ -46,7 +46,6 @@ import {
   type Source,
 } from '../player/player.ts';
 import { OniPlayer } from '../player/nativeAudio.ts';
-import { toast } from '../store.ts';
 import { isIos } from '../ui/platform.ts';
 import type { Device } from './devices.ts';
 import { DiskAuthError, type DiskLike } from './disk.ts';
@@ -116,7 +115,9 @@ let own: NowPlaying | null = null;
 let restoring = false;
 
 /** Disk connected (sync/index.ts): the other devices are looked at, and this one's playing goes up. */
-export function startElsewhere(disk: DiskLike, device: Device) {
+let notify: (message: string) => void = () => {};
+export function startElsewhere(disk: DiskLike, device: Device, message: typeof notify) {
+  notify = message;
   if (sync) return;
   sync = new PlayingSync(disk, device, () => Date.now(), transport.testMode);
   lookAround = true;
@@ -354,7 +355,7 @@ function follow() {
   const gone = !isThere(f, now) && !lan?.isOpen(f.device.id);
   const deaf = sentAt && now - sentAt > NO_ANSWER && f.at < sentAt;
   if (gone || deaf) {
-    toast(tr().elsewhere.gone(deviceName(f.device)));
+    notify(tr().elsewhere.gone(deviceName(f.device)));
     view = { ...f, playing: false, position: positionOf(view ?? f, now) };
     return leave('keep');
   }

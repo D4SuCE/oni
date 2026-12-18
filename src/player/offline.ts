@@ -8,6 +8,7 @@ import { fromBase64, toBase64 } from '../api/bytes.ts';
 import type { Track } from '../api/types.ts';
 import type { KeyValueStore } from '../wave/history.ts';
 import { trimTrack } from './recent.ts';
+import { OfflineCovers } from './offlineCovers.ts';
 
 export interface OfflineFiles {
   write(name: string, data: ArrayBuffer): Promise<void>;
@@ -63,12 +64,14 @@ export interface OfflineEntry {
 
 const INDEX = 'offline.index.v1';
 const KEY = 'offline.key.v1';
+const CLEARED = 'offline.cleared.v1';
 const SPACE = 'offline.space.v1';
 const DAY = 24 * 60 * 60 * 1000;
 /** Downloads closer together than this are one session: making room never takes from it (a list
  * bigger than the limit stops instead of eating its own start). */
 const SESSION_GAP = 10 * 60 * 1000;
 const IV = 12;
+const TAG = 16; // AES-GCM authentication tag, bytes
 /** A copy of the list and the key beside the tracks: the database going never loses the music. */
 const BACKUP = '_library.oni';
 const BACKUP_DELAY = 15_000;
@@ -90,8 +93,7 @@ export class OfflineLibrary {
   private busy = new Map<string, Promise<void>>();
   private listeners = new Set<() => void>();
   private deps: OfflineDeps;
-  /** Covers read back for the offline mode, by id: object URLs, made once. */
-  private covers = new Map<string, Promise<string | null>>();
+  private covers = new OfflineCovers();
   /** Tracks someone else is putting in place (the iPhone's background downloads): their files are
    * not leftovers, even before they are in the index. */
   protect: (id: string) => boolean = () => false;
@@ -104,9 +106,12 @@ export class OfflineLibrary {
   private recovered: Promise<void> | null = null;
   private backupTimer: ReturnType<typeof setTimeout> | null = null;
   private backedUp = '';
+  private writing = Promise.resolve();
+  private cleared: boolean;
 
   constructor(deps: OfflineDeps) {
     this.deps = deps;
+    this.cleared = deps.store.getItem(CLEARED) === '1';
     try {
       this.index = JSON.parse(deps.store.getItem(INDEX) || '{}');
     } catch {
@@ -119,6 +124,10 @@ export class OfflineLibrary {
   }
 
   private changed() {
+    if (this.cleared && Object.keys(this.index).length) {
+      this.cleared = false;
+      this.deps.store.setItem(CLEARED, '0');
+    }
     this.deps.store.setItem(INDEX, JSON.stringify(this.index));
     for (const fn of this.listeners) fn();
     this.backupSoon();
@@ -137,14 +146,35 @@ export class OfflineLibrary {
     (this.backupTimer as { unref?: () => void }).unref?.();
   }
 
-  /** The list and the key, written beside the tracks (the list of a shaky store is not worth keeping). */
-  async saveBackup() {
-    const key = this.deps.store.getItem(KEY);
-    if (!key || !this.trusted()) return;
-    const text = JSON.stringify({ key, index: this.index });
-    if (text === this.backedUp) return;
-    await this.deps.files.write(BACKUP, new TextEncoder().encode(text).buffer as ArrayBuffer);
-    this.backedUp = text;
+  /** The delayed save and an explicit clear may overlap. Serialize them, reading the live
+   * index when each write reaches the front so an older write never wins. */
+  saveBackup() {
+    const job = this.writing.then(async () => {
+      if (!this.trusted()) return;
+      if (this.cleared) {
+        this.backedUp = '';
+        await this.deps.files.remove(BACKUP);
+        return;
+      }
+      const key = this.deps.store.getItem(KEY);
+      // A store that opened empty is not proof of an intentional clear.
+      if (!key || !Object.keys(this.index).length) return;
+      const text = JSON.stringify({ v: 1, key, index: this.index });
+      if (text === this.backedUp) return;
+      await this.deps.files.write(BACKUP, new TextEncoder().encode(text).buffer as ArrayBuffer);
+      this.backedUp = text;
+    });
+    this.writing = job.catch(() => {});
+    return job;
+  }
+
+  /** Mark intentional emptiness immediately, even if the backup file is temporarily busy.
+   * Keep the key in the database: a background transfer may still be using it. */
+  private async emptied() {
+    if (!this.trusted()) return;
+    this.cleared = true;
+    this.deps.store.setItem(CLEARED, '1');
+    await this.saveBackup().catch(() => this.backupSoon());
   }
 
   /** Before anything else: a list or a key gone from the store comes back from the copy. */
@@ -155,15 +185,16 @@ export class OfflineLibrary {
   private async readBackup() {
     const empty = !Object.keys(this.index).length;
     const key = this.deps.store.getItem(KEY);
-    if (!empty && key) return;
+    if (this.cleared || (!empty && key)) return;
     const raw = await this.deps.files.read(BACKUP).catch(() => null);
     if (!raw) return;
-    let copy: { key?: string; index?: Record<string, OfflineEntry> };
+    let copy: { v?: number; key?: string; index?: Record<string, OfflineEntry> };
     try {
       copy = JSON.parse(new TextDecoder().decode(raw));
     } catch {
       return;
     }
+    if (!copy || (copy.v != null && copy.v !== 1)) return;
     const back = empty && Object.keys(copy.index ?? {}).length > 0;
     // The list's files are sealed with its key: a key made since sealed nothing of them.
     if (copy.key && (back || !key)) this.deps.store.setItem(KEY, copy.key);
@@ -268,9 +299,11 @@ export class OfflineLibrary {
     const id = String(track.id);
     if (!this.deps.fetchCover || !this.index[id] || this.index[id].cover) return;
     const data = await this.deps.fetchCover(track).catch(() => null);
-    if (!data || !this.index[id]) return;
+    const entry = this.index[id];
+    if (!data || !entry) return;
     await this.deps.files.write(coverName(id), data);
-    this.index[id].cover = true;
+    if (this.index[id] !== entry) return;
+    entry.cover = true;
     this.changed();
   }
 
@@ -285,18 +318,10 @@ export class OfflineLibrary {
   }
 
   /** The kept cover, for an <img>; null where there is none. */
-  coverUrl(id: string | number): Promise<string | null> {
+  coverUrl(id: string | number, signal?: AbortSignal): Promise<string | null> {
     const key = String(id);
     if (!this.index[key]?.cover) return Promise.resolve(null);
-    let url = this.covers.get(key);
-    if (!url) {
-      url = this.deps.files
-        .read(coverName(key))
-        .then((data) => URL.createObjectURL(new Blob([data], { type: 'image/jpeg' })))
-        .catch(() => null);
-      this.covers.set(key, url);
-    }
-    return url;
+    return this.covers.get(key, () => this.deps.files.read(coverName(key)), signal);
   }
 
   private async seal(track: Track, audio: ArrayBuffer, codec: string, bitrate: number) {
@@ -431,7 +456,9 @@ export class OfflineLibrary {
     if (!this.index[String(id)]) return;
     const cover = this.index[String(id)].cover;
     delete this.index[String(id)];
+    this.covers.remove(String(id));
     this.changed();
+    if (!Object.keys(this.index).length) await this.emptied();
     await this.deps.files.remove(fileName(id)).catch(() => {});
     if (cover) await this.deps.files.remove(coverName(id)).catch(() => {});
   }
@@ -440,7 +467,9 @@ export class OfflineLibrary {
     const ids = Object.keys(this.index);
     const covers = ids.filter((id) => this.index[id].cover);
     this.index = {};
+    this.covers.clear();
     this.changed();
+    await this.emptied();
     await Promise.all(ids.map((id) => this.deps.files.remove(fileName(id)).catch(() => {})));
     await Promise.all(covers.map((id) => this.deps.files.remove(coverName(id)).catch(() => {})));
   }
@@ -459,18 +488,23 @@ export class OfflineLibrary {
     for (const id of Object.keys(this.index)) {
       if (!onDisk.has(fileName(id))) {
         delete this.index[id];
+        this.covers.remove(id);
         changed = true;
       } else if (this.index[id].cover && !onDisk.has(coverName(id))) {
         this.index[id].cover = false;
+        this.covers.remove(id);
         changed = true;
       }
     }
-    // Leftovers only against a list that can be believed: with none (or a store that did not open)
-    // every track looks like one.
-    const leftovers = this.trusted() && Object.keys(this.index).length ? files : [];
-    for (const f of leftovers) {
-      const id = f.name.replace(/\.(oni|jpg)$/, '');
-      if (!this.index[id] && !this.busy.has(id) && !this.protect(id)) await this.deps.files.remove(f.name).catch(() => {});
+    // A copy may be a few seconds behind the actual downloads. An unlisted sealed file
+    // and its cover can be the only copies. Only a file too short even for the IV and
+    // authentication tag is certainly incomplete, including on subsequent restarts.
+    if (this.trusted() && Object.keys(this.index).length) {
+      for (const f of files) {
+        if (!f.name.endsWith('.oni') || !(f.size < IV + TAG)) continue;
+        const id = f.name.slice(0, -4);
+        if (!this.index[id] && !this.busy.has(id) && !this.protect(id)) await this.deps.files.remove(f.name).catch(() => {});
+      }
     }
     if (changed) this.changed();
     this.backupSoon();

@@ -146,13 +146,13 @@ await step('an upload Yandex has found in the catalog: its artist is a link, its
     return null;
   });
   if (!found) {
-    console.log('       skipped: no upload of the account found by Yandex');
-    return;
+    return { skip: 'no upload of the account found by Yandex' };
   }
   await page.evaluate(({ uid, kind }) => window.__wave.navigate({ name: 'playlist', uid, kind }), found);
   const row = page.locator(`.track-row[data-track-id="${found.id}"]`).first();
   await row.waitFor({ timeout: 20000 });
-  if (!(await row.locator('a.link').count())) throw new Error('the artist is no link');
+  await row.scrollIntoViewIfNeeded();
+  await row.locator('a.link').first().waitFor({ state: 'attached' });
   await row.click({ button: 'right' });
   await page.waitForSelector('.menu');
   const items = (await page.locator('.menu .menu-item .menu-label').allInnerTexts()).map((x) => x.trim());

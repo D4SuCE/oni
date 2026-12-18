@@ -59,6 +59,10 @@ jobs:
           cd state
           code=${{ steps.watch.outputs.code }}
           if [ "$code" = 4 ] || [ "$code" = 5 ]; then
+            # Keep each alert available while the PC is offline. The watcher still reads the latest.
+            mkdir -p reports
+            cp report.md "reports/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.md"
+            echo "- [$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT) · [report]($GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.md)" >> reports/README.md
             cp report.md codex-pending.md
             echo "$GITHUB_RUN_ID" > pending-run-id.txt
           fi

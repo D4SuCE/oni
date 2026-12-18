@@ -15,18 +15,20 @@ import { askText } from '../components/Dialog.tsx';
 import { SmartShuffleButton } from '../components/SmartShuffle.tsx';
 import { TrackList } from '../components/TrackList.tsx';
 import { useT } from '../i18n.ts';
-import { offline, playRadio, playShuffled, playTracks } from '../player/player.ts';
+import { extendList, offline, playRadio, playShuffled, playTracks } from '../player/player.ts';
 import { createPlaylist, errorText, navigate, refreshLibrary, toast, type LibraryTab, useApp } from '../store.ts';
 import { cx, useAsync } from '../ui/util.ts';
 import { useSwipeTabs } from '../ui/swipe.ts';
 import { useListSearch } from '../components/ListSearch.tsx';
 import { savedList, useKeepForOffline } from '../ui/offline.ts';
-import { ApiError, trackKey } from '../api/yandex.ts';
+import { trackKey } from '../api/yandex.ts';
+import { useListTracks } from '../ui/listLoader.ts';
+import { cachedLikes } from '../ui/listState.ts';
 
 /** "tracks" (liked songs) is its own page, reached from the sidebar or the Liked Songs card. */
 const TABS = ['playlists', 'albums', 'artists'] as const;
 
-const FIRST_PAGE = 100;
+const EMPTY: Track[] = [];
 /** Liked songs' title follows the interface language while it plays (player.ts, ListLabel). */
 const LIKED = { label: { key: 'liked' } } as const;
 
@@ -47,68 +49,50 @@ async function moveLiked(tracks: Track[], from: number, to: number) {
 
 function LikedTracks() {
   const keys = useApp((s) => s.likedKeys);
-  const [tracks, setTracks] = useState<Track[] | null>(null);
-  const [error, setError] = useState<unknown>(null);
   const t = useT();
-  // Liked tracks are the account's playlist number 3.
   const uid = useApp((s) => s.account?.uid);
   const from = { playlist: `${uid}:3` };
-
+  const key = `playlist:${from.playlist}`;
   const offlineNow = useApp((s) => s.offline);
+  // Liked is playlist #3. Share the loader (including retries and background completion)
+  // with regular playlists, but display the whole cached copy while refreshing it.
+  const source = useMemo(() => offlineNow || !uid ? null : {
+    uid, kind: 3,
+    tracks: keys.map((k) => {
+      const [id, album] = k.split(':');
+      return { id, albumId: album ? Number(album) : undefined };
+    }),
+  }, [keys, uid, offlineNow]);
+  const kept = useMemo(() => cachedLikes(keys, savedList('liked')?.tracks, offlineNow), [keys, offlineNow]);
+  const loaded = useListTracks(source);
+  const [reordered, setReordered] = useState<{ source: typeof source; tracks: Track[] } | null>(null);
+  const cached = !loaded.complete || loaded.missing ? kept.tracks : undefined;
+  const full = Boolean(cached) || (loaded.complete && !loaded.missing);
+  const tracks = reordered && reordered.source === source ? reordered.tracks : cached ?? (offlineNow ? EMPTY : loaded.tracks);
+  const problem = !offlineNow && (loaded.error || (loaded.missing && t.playlist.missing));
   useEffect(() => {
-    let alive = true;
-    // With no network: Liked as kept when last seen; its downloaded tracks play in its order.
-    const kept = savedList('liked')?.tracks;
-    if (offlineNow) {
-      if (kept) setTracks(kept);
-      else setError(new Error(t.downloads.notSaved));
-      return;
-    }
-    // Seen before: the kept list shows at once, its Download button with it (the user: it came up
-    // late, after the rest of the list), and the fresh one replaces it when it is in.
-    const byId = new Map((kept ?? []).map((x) => [String(x.id), x]));
-    const quick = keys.map((k) => byId.get(k.split(':')[0])).filter((x): x is Track => Boolean(x));
-    const shown = quick.length === keys.length && keys.length > 0;
-    if (shown) setTracks(quick);
-    (async () => {
-      try {
-        const first = await api.tracks(keys.slice(0, FIRST_PAGE));
-        if (!alive) return;
-        if (!shown) setTracks(first);
-        if (keys.length > FIRST_PAGE) {
-          const rest = await api.tracks(keys.slice(FIRST_PAGE));
-          if (alive) setTracks([...first, ...rest]);
-        } else if (shown) setTracks(first);
-      } catch (e) {
-        if (!alive || shown) return;
-        if (kept && !(e instanceof ApiError)) setTracks(kept);
-        else setError(e);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keys, offlineNow]);
+    if (!offlineNow && tracks.length) extendList(key, tracks);
+  }, [key, tracks, offlineNow]);
 
   const search = useListSearch();
   /** The iPhone's "Move" mode (from "…"). */
   const [reordering, setReordering] = useState(false);
   // Kept whole only: the first page alone is not Liked.
-  useKeepForOffline('liked', t.common.liked, tracks && tracks.length >= keys.length ? tracks : null);
+  useKeepForOffline('liked', t.common.liked, full ? tracks : null);
   const radio = () => playRadio(`playlist:${from.playlist}`, t.common.liked, LIKED.label);
-  if (error) return <ErrorBox error={error} />;
-  if (!tracks) return <Spinner label={t.library.loadingLikes} />;
+  if (kept.notSaved) return <ErrorBox error={t.downloads.notSaved} />;
+  if (!tracks.length && problem) return <ErrorBox error={problem} onRetry={loaded.retry} />;
+  if (!tracks.length && !full) return <Spinner label={t.library.loadingLikes} />;
   return (
     <>
       <div className="lib-actions">
         <ListPlayButton list={`playlist:${from.playlist}`} onPlay={() => playTracks(tracks, 0, t.common.liked, from, LIKED)} disabled={!tracks.length} />
-        <button className="btn glass-btn" onClick={() => playShuffled(tracks, t.common.liked, from, LIKED)} disabled={!tracks.length}>
+        <button className="btn glass-btn" onClick={() => playShuffled(tracks, t.common.liked, from, LIKED)} disabled={!tracks.length || !full}>
           <Shuffle size={16} /> {t.common.shuffle}
         </button>
-        <SmartShuffleButton tracks={tracks} title={t.common.liked} from={from} />
+        <SmartShuffleButton tracks={full ? tracks : EMPTY} title={t.common.liked} from={from} />
         {/* Only the whole list: the first page alone would download the newest hundred. */}
-        {tracks.length >= keys.length && <DownloadButton listKey="liked" tracks={tracks} title={t.common.liked} />}
+        {full && <DownloadButton listKey="liked" tracks={tracks} title={t.common.liked} />}
         {tracks.length > 0 && search.button}
         {/* Radio by the liked tracks, as a playlist's (the user: playlists had it, Liked did not);
             on the iPhone in "…", as on a playlist's page. */}
@@ -120,8 +104,8 @@ function LikedTracks() {
                 openMenu(e, [
                   { label: t.common.radio, icon: <Radio size={15} />, onClick: radio },
                   // Putting Liked in order: once it is all in, as dragging on the desktop.
-                  ...(tracks.length >= keys.length && tracks.length > 1 && !search.query ? [{ label: t.menu.reorder, icon: <ArrowUpDown size={15} />, onClick: () => setReordering(true) }] : []),
-                  ...(tracks.length >= keys.length ? [{ label: t.menu.csv, icon: <FileDown size={15} />, onClick: () => exportCsv(tracks, t.common.liked) }] : []),
+                  ...(full && !offlineNow && tracks.length > 1 && !search.query ? [{ label: t.menu.reorder, icon: <ArrowUpDown size={15} />, onClick: () => setReordering(true) }] : []),
+                  ...(full ? [{ label: t.menu.csv, icon: <FileDown size={15} />, onClick: () => exportCsv(tracks, t.common.liked) }] : []),
                 ])
               }
               title={t.common.more}
@@ -135,7 +119,7 @@ function LikedTracks() {
                 <Radio size={16} /> {t.common.radio}
               </button>
               {/* The whole list only: the first page alone would be the newest hundred. */}
-              {tracks.length >= keys.length && (
+              {full && (
                 <button className="icon-btn" onClick={() => exportCsv(tracks, t.common.liked)} title={t.menu.csv} data-testid="export-csv">
                   <FileDown size={18} />
                 </button>
@@ -145,19 +129,21 @@ function LikedTracks() {
         <span className="muted">{t.count.tracks(keys.length)}</span>
       </div>
       {search.field}
+      {problem ? <ErrorBox error={problem} onRetry={loaded.retry} /> : null}
       {tracks.length ? (
         <TrackList
           tracks={tracks}
           filter={search.query}
           onPlay={(i) => playTracks(tracks, i, t.common.liked, from, LIKED)}
           onMove={
-            tracks.length >= keys.length
+            full && !offlineNow
               ? async (a, b) => {
                   // In the new order at once, while Yandex is told; then the library from Yandex.
-                  setTracks(moved(tracks, a, b));
+                  setReordered({ source, tracks: moved(tracks, a, b) });
                   try {
                     await moveLiked(tracks, a, b);
                   } catch (e) {
+                    setReordered(null);
                     toast(t.playlist.moveFailed(errorText(e)));
                   }
                   refreshLibrary();

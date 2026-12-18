@@ -10,14 +10,12 @@ export interface SweepDisk {
   remove(path: string): Promise<void>;
 }
 
-/** A file of the old folders (`old`, a folder a playlist) goes when no kept copy names it, or when
- * its track is in the shared folder (`pool`) now; a folder left empty goes too. A track's file in
- * the shared folder goes when no copy names it and no playlist has it (`met`: the uploads in the
- * playlists now, kept or not). */
-export async function sweepUploads(disk: SweepDisk, copies: Backup[], met: Set<string>, at: { pool: string; old: string }) {
+/** Only clean the private pool. The legacy folders may contain the only playable copies for
+ * older clients, and only the publisher knows what is needed in the public folder. */
+export async function sweepUploads(disk: SweepDisk, copies: Backup[], met: Set<string>, at: { pool: string; old?: string }) {
   const named = new Map(copies.flatMap((c) => Object.entries(c.uploads ?? {}).flatMap(([id, u]) => u.files.map((f) => [f, id] as const))));
   const pool = new Set((await disk.folder(at.pool)).map((f) => f.name));
-  for (const dir of await disk.folders(at.old)) {
+  for (const dir of at.old ? await disk.folders(at.old) : []) {
     const folder = `${at.old}/${dir}`;
     const files = await disk.folder(folder);
     const gone = files.filter((f) => {
@@ -30,6 +28,6 @@ export async function sweepUploads(disk: SweepDisk, copies: Backup[], met: Set<s
   const ids = new Set(named.values());
   for (const name of pool) {
     const id = name.replace(/\.mp3$/, '');
-    if (id !== name && !ids.has(id) && !met.has(id)) await disk.remove(`${at.pool}/${name}`);
+    if (/^[\w-]+\.mp3$/.test(name) && !ids.has(id) && !met.has(id)) await disk.remove(`${at.pool}/${name}`);
   }
 }

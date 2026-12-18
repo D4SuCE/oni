@@ -233,6 +233,14 @@ export class WaveEngine implements Station {
   }
 
   private takeOldestReserve(): Track | null {
+    // A dislike, a manual skip or an AI mark may have arrived after the batch. Only
+    // the limits on repeats can be relaxed, never the other filters.
+    this.reserve = this.reserve.filter((t) => {
+      const reason = this.rejectReason(t);
+      if (!reason || reason === 'recent' || reason === 'overplayed') return true;
+      this.stats.rejected[reason]++;
+      return false;
+    });
     if (!this.reserve.length) return null;
     // "Only new": the least heard first (once before three times), then the longest ago.
     const plays = (t: Track) => (this.tuning.onlyNew ? (this.history.of(t)?.plays ?? 0) : 0);
