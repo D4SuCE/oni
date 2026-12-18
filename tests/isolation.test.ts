@@ -95,3 +95,18 @@ test('unidentified legacy data stays separate after signing into a new account',
   const fourth = await import('../src/api/profile.ts?fourth');
   assert.equal(fourth.filePrefix, second.filePrefix);
 });
+
+test('only data present before boot can identify a legacy installation', async () => {
+  for (const existing of [false, true]) {
+    const data = new Map<string, string>();
+    if (existing) data.set('player.playlog.v1', '{"plays":[{"id":"7"}]}');
+    Object.assign(globalThis, { localStorage: {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => data.set(key, value),
+    } });
+    const { loadStorage, storage } = await import('../src/api/storage.ts?installed=' + existing);
+    await loadStorage();
+    if (!existing) storage.setItem('player.playlog.v1', '{"plays":[],"tracks":{},"seeded":true}');
+    assert.equal(storage.hadPersonalData, existing);
+  }
+});

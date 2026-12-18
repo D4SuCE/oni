@@ -50,6 +50,18 @@ export const newEntries = (local: [string, string][], known: string[]) => {
  * older Oni's, or a move cut short) moved there first, then removed from localStorage once kept.
  */
 export async function loadStorage() {
+  await restoreDatabase();
+  // The player creates an empty log even on a brand new install. Take this snapshot
+  // before importing any player code so that log cannot be mistaken for another user.
+  hadPersonalData = failed || [
+    'player.playlog.v1', 'player.recent.v1', 'player.session', 'wave.history.v1',
+    'offline.index.v1', 'offline.key.v1', 'app.library.v1', 'import.waiting',
+  ].some((key) => storage.getItem(key) !== null);
+}
+
+let hadPersonalData = false;
+
+async function restoreDatabase() {
   if (typeof indexedDB === 'undefined') return;
   try {
     const opened = await open();
@@ -179,6 +191,9 @@ export const storage = {
     } catch {
       /* unavailable */
     }
+  },
+  get hadPersonalData() {
+    return hadPersonalData;
   },
   /** Where the data is: 'indexeddb' or 'localstorage' (for the tests). */
   get kind() {

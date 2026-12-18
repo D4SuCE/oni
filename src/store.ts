@@ -168,8 +168,7 @@ export async function init(freshLogin = false) {
     if (session !== started) return;
     // A successful network reply supersedes the cached identity, even if persisting it fails.
     cached = null;
-    const protectLegacy = freshLogin || ['player.playlog.v1', 'wave.history.v1', 'offline.index.v1', 'app.library.v1']
-      .some((key) => storage.getItem(key) !== null);
+    const protectLegacy = freshLogin || storage.hadPersonalData;
     if (!selectProfile(account.uid, previous?.uid, protectLegacy)) {
       // The player, history, import queue and recommendation caches are page singletons.
       // Re-create them together, never partially re-use the old account's instances.
