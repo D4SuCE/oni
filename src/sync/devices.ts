@@ -50,7 +50,7 @@ const fileOf = (id: string) => `${PREFIX}${id}.json`;
 
 export class DeviceSync {
   /** The other devices' files as last read, by file name. */
-  private theirs = new Map<string, { modified: string; file: DeviceFile }>();
+  private theirs = new Map<string, { modified: string; md5?: string; file: DeviceFile }>();
   /** What this device last sent (without its time): unchanged, it is not sent again. */
   private sent = '';
   /** This device's own file on Disk has been read (and what this one lost taken back from it). Until
@@ -123,13 +123,14 @@ export class DeviceSync {
     const names = new Set(listed.map((f) => f.name));
     for (const name of this.theirs.keys()) if (!names.has(name)) this.theirs.delete(name);
     for (const f of listed) {
-      if (this.theirs.get(f.name)?.modified === f.modified) continue;
+      const cached = this.theirs.get(f.name);
+      if (cached && cached.modified === f.modified && cached.md5 === f.md5) continue;
       try {
         const file = JSON.parse(await this.disk.read(f.name)) as DeviceFile;
         if (generation !== this.generation) return;
         // A file of a later Oni (another format) or a broken one is left alone.
         if (file?.v !== 1 || !file.device || file.device.id === this.device.id) continue;
-        this.theirs.set(f.name, { modified: f.modified, file });
+        this.theirs.set(f.name, { modified: f.modified, md5: f.md5, file });
       } catch (e) {
         if (!(e instanceof SyntaxError)) throw e;
         console.warn(`[sync] ${f.name} is not readable, left alone`, e); // in the log, not silently

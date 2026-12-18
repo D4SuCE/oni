@@ -1,6 +1,6 @@
 // Shared uploads (the user, 26.10.2026): a user's own uploaded tracks, which Yandex lets only him
 // play, reach a friend through the user's Yandex Disk. The user's Oni keeps every playlist of his
-// with uploads in it in the "shared" folder of Oni's folder on his Disk — the tracks' files and
+// with public uploads in it in the "published" folder on Disk — the tracks' files and
 // index.json — and opens that folder by a link, kept hidden in his playlists' descriptions
 // (mark.ts). A friend's Oni finds it in a playlist of his, and shows those playlists with the
 // tracks: they play from the Disk, and "+ Mine" puts one into a playlist of the friend's own (as

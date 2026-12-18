@@ -35,7 +35,7 @@ function guestFile(room, id, state, over = {}) {
 }
 
 await step('listening together: a friend on the network follows, is followed to 0.1 s, and his pause pauses here', async () => {
-  if (!(await hasDisk())) return { skip: 'no YANDEX_DISK_TOKEN' };
+  if (!(await hasDisk())) return { skip: 'no ONI_TEST_DISK_TOKEN' };
   const tracks = await someTracks();
   await T((q) => window.__wave.playTracks(q, 0, 'E2E together'), tracks);
   await page.waitForFunction(() => !window.__wave.audio.paused && window.__wave.audio.currentTime > 1, null, { timeout: 30000 });
@@ -96,7 +96,7 @@ await step('listening together: a friend on the network follows, is followed to 
 });
 
 await step('listening together from afar: joined by a link through a friend\'s Disk folder, his pause comes, he hears this one', async () => {
-  if (!(await hasDisk())) return { skip: 'no YANDEX_DISK_TOKEN' };
+  if (!(await hasDisk())) return { skip: 'no ONI_TEST_DISK_TOKEN' };
   const tracks = await someTracks();
   const folder = `together-e2e-${Date.now()}`;
   const room = `e2e${Date.now()}`;
@@ -134,7 +134,7 @@ await step('listening together from afar: joined by a link through a friend\'s D
 
 await step("listening together: one's own uploaded song goes to the room through one's Disk folder; the others wait for it, then play it from there", async () => {
   // The user, 29.10.2026: "can one queue an uploaded song?" Yandex gives it to its owner alone.
-  if (!(await hasDisk())) return { skip: 'no YANDEX_DISK_TOKEN' };
+  if (!(await hasDisk())) return { skip: 'no ONI_TEST_DISK_TOKEN' };
   const upload = await T(async () => {
     const { api } = window.__wave;
     for (const p of await api.playlists()) {
@@ -171,7 +171,7 @@ await step("listening together: one's own uploaded song goes to the room through
 
 await step("listening together on two devices of one account (one Disk folder): this one joins the other's room by a link to its own folder, and is seen there", async () => {
   // The user, 29.10.2026: started on the iPhone, opened the link on the PC — both stayed «Together · 1».
-  if (!(await hasDisk())) return { skip: 'no YANDEX_DISK_TOKEN' };
+  if (!(await hasDisk())) return { skip: 'no ONI_TEST_DISK_TOKEN' };
   const tracks = await someTracks();
   const room = `e2esame${Date.now()}`;
   const phone = 'e2ephone';

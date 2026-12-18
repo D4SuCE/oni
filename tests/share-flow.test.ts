@@ -33,7 +33,10 @@ const song = (id: string) => ({ id, title: id, artists: [], trackSource: 'UGC' }
 const api = {
   account: async () => ({ uid: 1 }),
   playlists: async () => [{ uid: 1, kind: 4, title: 'Private', visibility: 'private' }, { uid: 1, kind: 5, title: 'Public', visibility: 'public' }],
-  playlist: async (_uid: number, kind: number) => ({ tracks: [kind === 4 ? 'private' : 'public', 'both'].map((id) => ({ track: song(id) })) }),
+  playlist: async (_uid: number, kind: number) => ({
+    trackCount: 2, visibility: kind === 4 ? 'private' : 'public',
+    tracks: [kind === 4 ? 'private' : 'public', 'both'].map((id) => ({ id, track: song(id) })),
+  }),
   likedTrackKeys: async () => ['liked'],
   tracks: async (ids: string[]) => ids.map(song),
   stream: async (id: string) => ({ url: 'audio-' + id }),
@@ -147,6 +150,90 @@ test('an earlier publication cannot reopen after disabling sharing', async () =>
   resume.resolve();
   await Promise.all([working, off]);
   assert.equal(published.size, 0);
+});
+
+test('a legacy off switch beats the first device default, but not a later explicit choice', async () => {
+  await start();
+  owner.stopSharing();
+  kv.clear();
+  kv.set('share.uploads', '0');
+  await start();
+  assert.equal(published.size, 0);
+  assert.equal(JSON.parse(files.get('sharing.json')!).on, false);
+  owner.stopSharing();
+  kv.clear();
+  await start();
+  assert.equal(published.size, 0);
+  await owner.setSharing(true);
+  owner.stopSharing();
+  kv.set('share.uploads', '0');
+  await start();
+  assert.equal(owner.useShare.getState().on, true);
+  assert(published.has('published'));
+});
+
+test('a truncated private playlist cannot release a liked file or produce a partial backup', async () => {
+  await start();
+  api.likedTrackKeys = async () => ['private'];
+  api.playlist = async (uid, kind) => kind === 4
+    ? { trackCount: 2, tracks: [{ id: 'both', track: song('both') }] }
+    : realApi.playlist(uid, kind);
+  await owner.shareUploads();
+  assert(!files.has('published/private.mp3'));
+  assert(!published.has('published'));
+  assert(owner.useShare.getState().error);
+  await assert.rejects(backup.snapshot());
+});
+
+test('an unfinished lookup must not silently drop a track from a backup', async () => {
+  api.playlist = async () => ({ trackCount: 2, tracks: [{ id: 'one' }, { id: 'two' }] });
+  api.tracks = async () => [song('one')];
+  await assert.rejects(backup.snapshot());
+});
+
+test('an upload finishing on another device after a playlist was closed cannot leave it accessible', async () => {
+  const phone = await import('../src/share/owner.ts?phone');
+  const busy = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  disk.uploadFresh = async (path, url) => {
+    if (path === 'published/public.mp3') {
+      busy.resolve();
+      await resume.promise;
+    }
+    return real.uploadFresh(path, url);
+  };
+  const working = start();
+  try {
+    await busy.promise;
+    api.playlists = async () => (await realApi.playlists()).map((pl) => ({ ...pl, visibility: 'private' }));
+    await phone.startSharing(1);
+    resume.resolve();
+    await working;
+    assert(!published.has('published') || !files.has('published/public.mp3'));
+    await phone.shareUploads();
+    assert(!files.has('published/public.mp3'));
+    assert(published.has('published'));
+  } finally {
+    resume.resolve();
+    phone.stopSharing();
+  }
+});
+
+test('the remaining device repairs a stale upload even when the playlists have not changed', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  await start();
+  files.set('published/private.mp3', 'stale');
+  t.mock.timers.tick(6 * 60_000);
+  await new Promise((ok) => setImmediate(ok));
+  assert(!files.has('published/private.mp3'));
+  assert(published.has('published'));
+});
+
+test('a zero-byte public copy is replaced before it can appear in the index', async () => {
+  files.set('published/public.mp3', '');
+  await start();
+  assert.equal(files.get('published/public.mp3'), 'audio-public');
+  assert(published.has('published'));
 });
 
 test('a success response without a directory listing must never authorize cleanup', async () => {

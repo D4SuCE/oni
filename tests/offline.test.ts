@@ -211,6 +211,51 @@ await test('a download straight after the database is lost seals with the old ke
   assert(kv.get('offline.key.v1') === old, 'same key');
 });
 
+await test('recovery: a busy or unreadable backup cannot be replaced with a fresh key', async () => {
+  for (const issue of ['busy', 'invalid', 'folder']) {
+    const { lib, disk, deps, kv } = setup();
+    await lib.download(track('1'));
+    await lib.saveBackup();
+    const old = kv.get('offline.key.v1');
+    const copy = disk.get('_library.oni');
+    kv.clear();
+    const { read, list } = deps.files;
+    deps.files.read = async (name) => {
+      if (name !== '_library.oni') return read(name);
+      if (issue === 'invalid') return new TextEncoder().encode('{"v":1}').buffer;
+      throw new Error('device busy');
+    };
+    if (issue === 'folder') deps.files.list = async () => { throw new Error('directory inaccessible'); };
+    const restarted = new OfflineLibrary(deps);
+    await restarted.reconcile().catch(() => {});
+    await restarted.download(track('2')).catch(() => {});
+    await restarted.saveBackup().catch(() => {});
+    assert(!kv.has('offline.key.v1') && !disk.has('2.oni') && disk.get('_library.oni') === copy, 'lost the last key: ' + issue);
+    deps.files.read = read;
+    deps.files.list = list;
+    await restarted.download(track('2'));
+    await restarted.saveBackup();
+    assert(kv.get('offline.key.v1') === old && restarted.has('1'), 'could not retry recovery: ' + issue);
+    kv.clear();
+    const again = new OfflineLibrary(deps);
+    await again.reconcile();
+    for (const id of ['1', '2']) assert((await again.open(id)).blob.size > 0, 'not playable ' + id);
+  }
+});
+
+await test('recovery: a fresh folder starts normally and an unversioned 3.8.2 copy still opens', async () => {
+  const { lib, disk, deps, kv } = setup();
+  await lib.reconcile();
+  await lib.download(track('1'));
+  const key = await lib.rawKey();
+  const index = JSON.parse(kv.get('offline.index.v1')!);
+  disk.set('_library.oni', new TextEncoder().encode(JSON.stringify({ key, index })));
+  kv.clear();
+  const restarted = new OfflineLibrary(deps);
+  await restarted.reconcile();
+  assert((await restarted.open('1')).blob.size > 0 && (await restarted.rawKey()) === key, 'old download failed');
+});
+
 await test('a database that did not open: nothing deleted, the copy left as it was, downloads still found', async () => {
   const { lib, deps, kv, disk } = setup();
   await lib.downloadAll([track('1')]);
@@ -224,6 +269,89 @@ await test('a database that did not open: nothing deleted, the copy left as it w
   await shaky.remove('1');
   await shaky.saveBackup();
   assert(disk.get('_library.oni')!.length === copy.length, 'the copy not overwritten');
+});
+
+await test('clear with IndexedDB unavailable: a returning old database cannot resurrect deleted files', async () => {
+  for (const all of [true, false]) {
+    const { lib, disk, deps, kv } = setup();
+    await lib.download(track('1'));
+    await lib.saveBackup();
+    const copy = disk.get('_library.oni');
+    const original = new Map(kv);
+    kv.clear();
+    const fallback = new OfflineLibrary({ ...deps, trusted: () => false });
+    await fallback.reconcile();
+    if (all) await fallback.removeAll();
+    else await fallback.remove('1');
+    assert(!disk.has('1.oni') && disk.get('_library.oni') === copy, 'clear only the selected audio');
+    kv.clear();
+    for (const [k, v] of original) kv.set(k, v);
+    const resumed = new OfflineLibrary(deps);
+    await resumed.reconcile();
+    assert(!resumed.has('1'), 'old database still claims the file is here');
+    kv.clear();
+    const restarted = new OfflineLibrary(deps);
+    await restarted.reconcile();
+    assert(!restarted.has('1'), 'old backup still claims the file is here');
+    await restarted.download(track('1'));
+    assert((await restarted.open('1')).blob.size > 0, 'downloaded again');
+  }
+});
+
+await test('clear with IndexedDB unavailable: keep new downloads and files absent from the old copy', async () => {
+  const { lib, disk, deps, kv } = setup({ covers: true });
+  await lib.download(track('1'));
+  await lib.saveBackup();
+  await lib.download(track('2'));
+  const original = new Map(kv);
+  kv.clear();
+  const fallback = new OfflineLibrary({ ...deps, trusted: () => false });
+  await fallback.reconcile();
+  await fallback.removeAll();
+  kv.clear();
+  const secondFallback = new OfflineLibrary({ ...deps, trusted: () => false });
+  await secondFallback.reconcile();
+  assert(!secondFallback.has('1'), 'removed download resurrected on the second fallback start');
+  await secondFallback.download(track('3'));
+  assert(disk.has('2.oni') && disk.has('3.oni'), 'protected old and new files');
+  kv.clear();
+  for (const [k, v] of original) kv.set(k, v);
+  const resumed = new OfflineLibrary(deps);
+  await resumed.reconcile();
+  assert(!resumed.has('1') && resumed.has('2') && resumed.has('3'), 'did not merge post-clear downloads');
+  kv.clear();
+  const again = new OfflineLibrary(deps);
+  await again.reconcile();
+  for (const id of ['2', '3']) assert((await again.open(id)).blob.size > 0 && again.entry(id)?.cover, 'missing audio or cover ' + id);
+});
+
+await test('clear with IndexedDB unavailable: recover the new downloads even if the old backup disappears', async () => {
+  const { lib, disk, deps, kv } = setup();
+  await lib.download(track('1'));
+  await lib.saveBackup();
+  kv.clear();
+  const fallback = new OfflineLibrary({ ...deps, trusted: () => false });
+  await fallback.reconcile();
+  await fallback.removeAll();
+  await fallback.download(track('2'));
+  kv.clear();
+  disk.delete('_library.oni');
+  const resumed = new OfflineLibrary(deps);
+  await resumed.reconcile();
+  assert(!resumed.has('1') && (await resumed.open('2')).blob.size > 0, 'new download lost');
+});
+
+await test('clear with IndexedDB unavailable: a failed marker write leaves the downloads intact', async () => {
+  const { lib, disk, deps, kv } = setup();
+  await lib.download(track('1'));
+  await lib.saveBackup();
+  kv.clear();
+  const fallback = new OfflineLibrary({ ...deps, trusted: () => false });
+  await fallback.reconcile();
+  deps.files.write = async () => { throw new Error('device busy'); };
+  await fallback.removeAll().catch(() => {});
+  assert(fallback.has('1') && disk.has('1.oni') && disk.has('_library.oni'), 'incomplete removal');
+  assert((await fallback.open('1')).blob.size > 0, 'old download no longer opens');
 });
 
 await test('the copy is no leftover; an interrupted download still is', async () => {

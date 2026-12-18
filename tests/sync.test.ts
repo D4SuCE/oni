@@ -156,6 +156,22 @@ await test('History “in this app” shows the other device’s plays among thi
   assert(list.length === 2 && list[0].track.id === '2' && list[0].device === 'ios' && !list[1].device, JSON.stringify(list.map((p) => [p.track.id, p.device])));
 });
 
+await test('two changes to the phone history within one Disk timestamp reach the PC', async () => {
+  const { disk, files, calls } = fakeDisk();
+  const pc = device('pc', 'electron', disk, () => DAY);
+  const phone = device('phone', 'ios', disk, () => DAY);
+  disk.list = async () => [...files].map(([name, f]) => ({ name, modified: 'same-second', md5: f.modified }));
+  phone.history.record(song(1), 200, true);
+  await send(phone);
+  await pc.sync.pull();
+  phone.history.record(song(2), 200, true);
+  await phone.sync.push();
+  await pc.sync.pull();
+  await pc.sync.pull();
+  assert(pc.history.get('2')?.plays === 1, 'phone update not loaded');
+  assert(calls.read === 2, 'unchanged content was reread');
+});
+
 await test('unchanged, nothing goes up again; unchanged files are not read again', async () => {
   const { disk, calls } = fakeDisk();
   const pc = device('pc', 'electron', disk, () => 0);

@@ -19,7 +19,7 @@
     "test:wave": "node --experimental-strip-types tests/wave.test.ts",
     "lint": "oxlint",
     "site": "node scripts/publish-site.mjs",
-    "test:audit": "node --experimental-strip-types --test tests/session.test.ts tests/step.test.mjs tests/isolation.test.ts tests/disk-owner.test.ts tests/share-flow.test.ts tests/lists.test.ts tests/player-commands.test.ts tests/ios-files.test.ts tests/release.test.mjs",
+    "test:audit": "node --experimental-strip-types --test tests/session.test.ts tests/step.test.mjs tests/isolation.test.ts tests/disk-owner.test.ts tests/share-flow.test.ts tests/backup-migration.test.ts tests/disk-transition.test.ts tests/lists.test.ts tests/player-commands.test.ts tests/ios-files.test.ts tests/release.test.mjs",
     "check": "npm run typecheck && npm run lint && npm run test:wave && npm run test:recs && npm run test:beat && npm run test:import && npm run test:share && npm run test:offline && npm run test:links && npm run test:background && npm run test:playlog && npm run test:plays && npm run test:eq && npm run test:sync && npm run test:disk && npm run test:backup && npm run test:playing && npm run test:lyrics && npm run test:silence && npm run test:loudness && npm run test:smart && npm run test:own && npm run test:edge && npm run test:hotkeys && npm run test:ai && npm run test:together && npm run test:automix && npm run test:audit",
     "icons": "node scripts/icons.mjs",
     "test:recs": "node --experimental-strip-types tests/recs.test.ts",

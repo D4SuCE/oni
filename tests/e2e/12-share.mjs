@@ -2,8 +2,8 @@
 import { app, page, shot, step, waitPlaying } from './harness.mjs';
 
 await step("shared uploads: a playlist's own uploads go to a folder on Disk opened by a link; read by its link, a track plays from it (a folder of its own, removed again; no marks)", async () => {
-  // The user, 26.10.2026: a friend sees one's own uploads. Needs the Disk (YANDEX_DISK_TOKEN) and an uploaded track.
-  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return { skip: 'no YANDEX_DISK_TOKEN' };
+  // The user, 26.10.2026: a friend sees one's own uploads. Needs the Disk (ONI_TEST_DISK_TOKEN) and an uploaded track.
+  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return { skip: 'no ONI_TEST_DISK_TOKEN' };
   const kind = await page.evaluate(async () => {
     const { api } = window.__wave;
     for (const p of await api.playlists()) {
@@ -198,7 +198,7 @@ await step("shared uploads: a playlist's own uploads go to a folder on Disk open
 
 await step("shared uploads: Liked goes too, each upload with the place it has in Liked (a folder of its own, removed again; no marks)", async () => {
   // The user, 2.11.2026: a friend's main playlist is one's Liked.
-  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return { skip: 'no YANDEX_DISK_TOKEN' };
+  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return { skip: 'no ONI_TEST_DISK_TOKEN' };
   const folder = `shared-e2e-liked-${Date.now()}`;
   try {
     const seen = await page.evaluate(async (f) => {
@@ -210,7 +210,7 @@ await step("shared uploads: Liked goes too, each upload with the place it has in
       const open = new Set();
       for (const pl of real) {
         const full = await api.playlist(pl.uid, pl.kind, false);
-        const permitted = String(pl.kind) !== hidden && pl.visibility === 'public' && (!full.visibility || full.visibility === 'public');
+        const permitted = String(pl.kind) !== hidden && pl.visibility === 'public' && full.visibility === 'public';
         for (const row of full.tracks ?? []) (permitted ? open : closed).add(String(row.track?.id ?? row.id));
       }
       const blocked = (id) => closed.has(id) && !open.has(id);
@@ -243,7 +243,7 @@ await step("shared uploads: Liked goes too, each upload with the place it has in
 
 await step("a link to one's own upload: made from the track's menu, it opens in Oni and plays, a friend's track with \"+ Mine\"; a dead link says so (a folder of its own, removed again)", async () => {
   // The user, 2.11.2026: "send him a link to the song, and it opens in Oni".
-  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return { skip: 'no YANDEX_DISK_TOKEN' };
+  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return { skip: 'no ONI_TEST_DISK_TOKEN' };
   const t = await page.evaluate(async () => {
     const { api } = window.__wave;
     for (const p of await api.playlists()) {
@@ -269,7 +269,7 @@ await step("a link to one's own upload: made from the track's menu, it opens in 
     }, [t, root]);
     const url = await app.evaluate(({ clipboard }) => clipboard.readText());
     const key = /^https:\/\/oni-music\.github\.io\/#upload\/([\w-]+)$/.exec(url)?.[1];
-    if (!key) throw new Error(`copied "${url}"; ${await page.locator('[data-testid="toast"]').innerText().catch(() => '')}`);
+    if (!key) throw new Error('No valid upload link on the clipboard');
     // the folder holds this one track, and nothing else is open by it
     const files = await page.evaluate(async ([r, id]) => (await window.__wave.sync.disk.folder(`${r}/${id}`)).map((f) => f.name).sort(), [root, t.id]);
     if (files.join() !== 'info.json,track.mp3') throw new Error(`the folder has ${files.join()}`);
@@ -326,7 +326,7 @@ await step("a link to one's own upload: made from the track's menu, it opens in 
     // a link that leads nowhere
     await app.evaluate(({ app }) => app.emit('second-instance', {}, ['Oni.exe', 'oni://upload/no-such-link-at-all'], ''));
     await page.waitForFunction(() => /Срок этой ссылки/.test(document.querySelector('[data-testid="toast"]')?.textContent ?? ''), null, { timeout: 15000 });
-    console.log(`       "${t.title}": ${url}`);
+    console.log('       temporary link opened and expired');
   } finally {
     await page.evaluate(() => window.__wave.audio.pause());
     await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), clip);
@@ -401,7 +401,7 @@ await step("backup: each device's downloads are listed; own uploads kept as file
   const mine = Object.values(copy.downloads ?? {});
   const have = await page.evaluate(() => window.__wave.offline?.entries().length ?? 0);
   if (mine.length !== 1 || mine[0].tracks.length !== have) throw new Error(`downloads in the copy: ${JSON.stringify(copy.downloads).slice(0, 200)}, ${have} here`);
-  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return { partial: 'no YANDEX_DISK_TOKEN' };
+  if (!(await page.evaluate(() => window.__wave.sync.useSync.getState().connected))) return { partial: 'no ONI_TEST_DISK_TOKEN' };
   const met = await page.evaluate(async () => {
     const { api } = window.__wave;
     for (const p of await api.playlists()) {

@@ -1,10 +1,12 @@
 // End-to-end tests may share a Disk with a real installation. Never list or clean up
 // files by time or by a substring of the device name. Own one newly-created directory.
 import type { HttpRequest, Transport } from '../api/transport.ts';
+import { YandexDisk } from './disk.ts';
 
 const API = 'https://cloud-api.yandex.net/v1/disk/resources';
 export function testDiskScope(transport: Transport) {
-  const root = 'app:/oni-e2e-' + crypto.randomUUID();
+  const name = 'oni-e2e-' + crypto.randomUUID();
+  const root = 'app:/' + name;
   let created = false;
   let closed = false;
   let opening: Promise<void> | null = null;
@@ -39,8 +41,7 @@ export function testDiskScope(transport: Transport) {
       closed = true;
       await opening?.catch(() => {});
       if (!created) return;
-      const r = await transport.request({ method: 'DELETE', url: API, query: { path: root, permanently: 'true' } });
-      if (![202, 204, 404].includes(r.status)) throw new Error('Could not remove test folder');
+      await new YandexDisk(transport).remove(name);
       created = false;
     },
   };

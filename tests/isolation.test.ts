@@ -3,6 +3,63 @@ import assert from 'node:assert/strict';
 import { profileFiles, namespace } from '../src/api/profile.ts';
 import { YandexMusic } from '../src/api/yandex.ts';
 import { testDiskScope } from '../src/sync/testDisk.ts';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+// Exercise the real Electron handlers with a fake filesystem. No window, token or device data.
+function desktopFiles(preview = false) {
+  const handlers = new Map();
+  const paths = new Map();
+  const app = {
+    isPackaged: true, setPath: (key, value) => paths.set(key, value), getPath: () => 'test', requestSingleInstanceLock: () => false, quit() {},
+    commandLine: { appendSwitch() {} },
+  };
+  const promises = {
+    readdir: async () => ['_library.oni', '1.oni'],
+    stat: async (name: string) => {
+      if (name.endsWith('_library.oni')) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return { size: 33 };
+    },
+  };
+  const modules = {
+    '../package.json': { oniPreview: preview },
+    electron: { app, ipcMain: { handle: (name: string, handler: unknown) => handlers.set(name, handler), on() {} } },
+    'node:fs': { promises }, 'node:path': { join: (...parts: string[]) => parts.join('/') },
+    './desktop.cjs': { setLogger() {} }, './lan.cjs': { setupLan() {} }, './together.cjs': { setupTogether() {} },
+  };
+  runInNewContext(readFileSync(new URL('../electron/main.cjs', import.meta.url), 'utf8'), {
+    require: (id: string) => modules[id] ?? {}, process: { env: {}, on() {}, argv: [] },
+  });
+  return { handlers, paths };
+}
+
+test('only the packaged preview uses a separate Windows profile', () => {
+  assert.equal(desktopFiles().paths.get('userData'), 'test/Wave');
+  assert.equal(desktopFiles(true).paths.get('userData'), 'test/Oni Preview');
+});
+
+test('disconnecting while waiting for a Music upload URL stops the file transfer', async () => {
+  let stopped = false;
+  let sent = false;
+  const music = new YandexMusic({
+    request: async ({ url }) => {
+      if (url.endsWith('/account/status')) return { ok: true, data: { account: { uid: 7 } } };
+      if (url.endsWith('/loader/upload-url')) {
+        stopped = true;
+        return { ok: true, data: { 'post-target': 'https://upload.invalid/' } };
+      }
+      sent = true;
+      return { ok: true };
+    },
+  });
+  const check = () => { if (stopped) throw new Error('Stopped'); };
+  await assert.rejects(music.upload({ name: 'song.mp3', data: new ArrayBuffer(8) }, { uid: 7, kind: 8 }, undefined, check), /Stopped/);
+  assert.equal(sent, false);
+});
+
+test('Windows cannot report a partial listing when the backup file is busy', async () => {
+  await assert.rejects(desktopFiles().handlers.get('wave:files:list')(), /busy/);
+});
 
 test('same id, two offline libraries: the previous files and index survive', async () => {
   const names = new Set(['1.oni', '_library.oni']);
@@ -55,6 +112,28 @@ test('a folder which already existed is never removed', async () => {
   await assert.rejects(scope.transport.request({ url: 'https://cloud-api.yandex.net/v1/disk/resources', query: { path: 'app:/a' } }));
   await scope.cleanup();
   assert.deepEqual(methods, ['PUT']);
+});
+
+test('cleanup waits for Disk to confirm an asynchronous deletion and reports a failed operation', async () => {
+  const operation = 'https://cloud-api.yandex.net/v1/disk/operations/test';
+  let removed = false;
+  const scope = testDiskScope({
+    testMode: true,
+    request: async (req) => {
+      if (req.method === 'DELETE') {
+        removed = true;
+        return { status: 202, data: { href: operation } };
+      }
+      if (removed) {
+        assert.equal(req.url, operation);
+        return { status: 200, data: { status: 'failed' } };
+      }
+      return { status: 201 };
+    },
+  });
+  await scope.transport.request({ url: 'https://cloud-api.yandex.net/v1/disk/resources', query: { path: 'app:/one' } });
+  await assert.rejects(scope.cleanup(), /remove: failed/);
+  await assert.rejects(scope.transport.request({ url: operation }), /closed/);
 });
 
 test('unrecognised network responses cannot be used to replace a library or publish files', async () => {

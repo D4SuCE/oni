@@ -631,16 +631,19 @@ export class YandexMusic {
   // ------------------------------------------------------------------ upload
 
   /** Uploads a local audio file into one of the user's playlists (processed by Yandex asynchronously). */
-  async upload(file: { name: string; data: ArrayBuffer }, pl: Playlist, wait = (ms: number) => new Promise((r) => setTimeout(r, ms))) {
+  async upload(file: { name: string; data: ArrayBuffer }, pl: Playlist, wait = (ms: number) => new Promise((r) => setTimeout(r, ms)), check = () => {}) {
+    check();
     const uid = await this.uid();
     // The upload server not answering in time (HTTP 504 — the user, through a VPN, 27.10.2026) or
     // not reached: the file may have gone in all the same, so the playlist is looked at for its
     // track for half a minute before it goes up again, through another server; three tries.
     for (let i = 1; ; i++) {
+      check();
       const target = await this.call<any>('/loader/upload-url', {
         method: 'POST',
         query: { uid, 'playlist-id': `${uid}:${pl.kind}`, path: file.name },
       });
+      check();
       if (target.result === 'TOO_MANY_FILES') throw new ApiError(429, tr().playlist.tooManyFiles);
       const id = target['ugc-track-id'] as string | undefined;
       let failed: Error;
@@ -659,7 +662,9 @@ export class YandexMusic {
       }
       if (id) {
         for (let w = 0; w < 6; w++) {
+          check();
           await wait(5000);
+          check();
           // A positive match on the new id suffices even without the full playlist metadata.
           // Requiring the count here would resubmit a file that already arrived.
           const now = await this.playlistData(pl.uid, pl.kind, false).catch(() => null);

@@ -91,10 +91,17 @@ export function capacitorTransport(): Transport {
         return asBytes(data as string) as ArrayBuffer;
       },
       async remove(name) {
-        await Filesystem.deleteFile({ path: offlinePath(name), directory: OFFLINE.directory }).catch(() => {});
+        await Filesystem.deleteFile({ path: offlinePath(name), directory: OFFLINE.directory }).catch((e) => {
+          if (e?.code !== 'OS-PLUG-FILE-0008') throw e;
+        });
       },
       async list() {
-        const r = await Filesystem.readdir({ path: OFFLINE.dir, directory: OFFLINE.directory }).catch(() => ({ files: [] }));
+        // Only "path not found" means a fresh installation. An unreadable folder can
+        // still contain the sole backup of the key for all of this profile's tracks.
+        const r = await Filesystem.readdir({ path: OFFLINE.dir, directory: OFFLINE.directory }).catch((e) => {
+          if (e?.code === 'OS-PLUG-FILE-0008') return { files: [] };
+          throw e;
+        });
         return r.files.map((f) => ({ name: f.name, size: f.size }));
       },
     },

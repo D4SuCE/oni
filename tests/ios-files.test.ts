@@ -20,6 +20,7 @@ const store = {
 };
 const methods = ['open', 'play', 'setKey', 'activate', 'running', 'cancel', 'enqueue', 'progress', 'addListener', 'mkdir', 'readdir', 'rename', 'deleteFile'];
 let folders = true;
+let failFiles = '';
 Object.assign(globalThis, {
   localStorage: store,
   useApp,
@@ -35,6 +36,7 @@ Object.assign(globalThis, {
     },
     nativePromise: async (_: string, method: string, args: any) => {
       calls.set(method, args);
+      if (failFiles && ['readdir', 'deleteFile'].includes(method)) throw Object.assign(new Error('filesystem'), { code: failFiles });
       if (method === 'readdir') return { files: folders ? files.map((id) => ({ name: id + (args.path === 'oni-sealed' ? '.oni' : ''), size: 33 })) : [] };
       if (method === 'deleteFile') removed.push(args.path);
       if (method === 'rename') moved.push(args);
@@ -105,4 +107,21 @@ test('the native player opens and keeps only files of the current profile', asyn
   await audio.play();
   assert.equal(calls.get('open').id, profile + '7');
   assert.deepEqual(calls.get('open').keep, [profile + '7', profile + '8']);
+});
+
+test('only a missing offline path counts as an empty folder or an already removed file', async () => {
+  const { capacitorTransport } = await import('../src/api/capacitor.ts');
+  Object.assign(globalThis, { window: {} });
+  const library = capacitorTransport().files!;
+  try {
+    failFiles = 'OS-PLUG-FILE-0008';
+    assert.deepEqual(await library.list(), []);
+    await library.remove('_library.oni');
+    failFiles = 'OS-PLUG-FILE-0013';
+    await assert.rejects(library.list(), /filesystem/);
+    await assert.rejects(library.remove('_library.oni'), /filesystem/);
+  } finally {
+    failFiles = '';
+    Reflect.deleteProperty(globalThis, 'window');
+  }
 });

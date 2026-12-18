@@ -40,23 +40,37 @@ export async function tracksOf(pl: Playlist, check = () => {}): Promise<Track[]>
   return resolveTracks(await api.playlist(pl.uid, pl.kind), check);
 }
 
+// A partial list can omit the only evidence that a liked upload is private.
+function completeRows(full: Playlist) {
+  const rows = full.tracks ?? [];
+  if (!Array.isArray(rows) || rows.length !== full.trackCount) throw new Error('Incomplete playlist');
+  return rows;
+}
+
 async function resolveTracks(full: Playlist, check: () => void) {
   check();
-  const items = full.tracks ?? [];
+  const items = completeRows(full);
   const missing = items.filter((i) => !i.track).map((i) => String(i.id));
   const fetched = missing.length ? await api.tracks(missing) : [];
+  check();
   const byId = new Map(fetched.map((t) => [String(t.id), t]));
-  return items.map((i) => i.track ?? byId.get(String(i.id))).filter((t): t is Track => Boolean(t));
+  return items.map((i) => {
+    const track = i.track ?? byId.get(String(i.id));
+    if (!track || String(track.id) !== String(i.id)) throw new Error('Incomplete track information');
+    return track;
+  });
 }
 
 export const isUpload = (t: Track) => t.trackSource === 'UGC';
 
 /** Liked in its order: the uploads whole (they are few), the rest only as ids, which is all a place
  * needs. Liked is no playlist of `api.playlists`, and its description holds no mark. */
-async function likedList(check: () => void): Promise<Track[]> {
-  const ids = (await api.likedTrackKeys()).map((k) => k.split(':')[0]);
+const likedIds = async () => (await api.likedTrackKeys()).map((k) => k.split(':')[0]);
+const uploadsOnly = (ids: string[]) => ids.filter((id) => !/^\d+$/.test(id));
+
+async function likedList(ids: string[], check: () => void): Promise<Track[]> {
   check();
-  const named = ids.filter((id) => !/^\d+$/.test(id));
+  const named = uploadsOnly(ids);
   const uploads = named.length ? await api.tracks(named) : [];
   const byId = new Map(uploads.map((t) => [String(t.id), t]));
   return ids.map((id) => byId.get(id) ?? ({ id } as Track));
@@ -75,7 +89,25 @@ const SWEEP = 60 * 60_000;
 const RECHECK = 5 * 60_000;
 let checkAtTime = 0;
 let publishedLists = '';
-const signature = (lists: Playlist[]) => JSON.stringify(lists.map((p) => [p.kind, p.visibility, p.revision, p.trackCount]));
+let publishedFiles = new Set<string>();
+const signature = (lists: Playlist[], likes: string[]) =>
+  JSON.stringify([lists.map((p) => [p.kind, p.visibility, p.revision, p.trackCount]), uploadsOnly(likes)]);
+
+async function currentSignature(check: () => void) {
+  const [lists, likes] = await Promise.all([api.playlists(), likedIds()]);
+  check();
+  return signature(lists, likes);
+}
+
+// An upload on a second device can complete after our last cleanup, even if that device
+// has since quit. Account metadata alone does not tell us what is reachable by the link.
+async function needsRefresh(check: () => void) {
+  if (await currentSignature(check) !== publishedLists) return true;
+  const files = await disk.folder(SHARED);
+  check();
+  if (files.length !== publishedFiles.size || files.some((f) => !publishedFiles.has(f.name) || !f.size)) return true;
+  return (await disk.folders(SHARED)).length > 0;
+}
 type Decision = { v: 1; uid: string; on: boolean; at: number };
 let account = '';
 let version = 0;
@@ -133,6 +165,7 @@ export function stopSharing() {
   again = false;
   sweepAt = checkAtTime = 0;
   publishedLists = '';
+  publishedFiles.clear();
   useShare.setState({ busy: false, error: null, at: null, done: 0, total: 0, tracks: 0, playlists: 0 });
 }
 
@@ -210,7 +243,10 @@ async function update(full: boolean, check: () => void) {
     else await disk.unpublish(LEGACY_SHARED);
     throw e;
   }
-  const local = pending && (!remote || pending.at >= remote.at) ? pending : null;
+  // 3.8.2 stored each device's switch locally. A first connection (at=0) is a default,
+  // never consent to override another installation's existing opt-out.
+  const legacyOff = !was.on && remote?.on && remote.at === 0;
+  const local = pending && (!remote || pending.at >= remote.at) ? pending : legacyOff ? { ...remote, on: false } : null;
   const desired = local ?? remote ?? { v: 1, uid: account, on: was.on, at: 0 };
   const changed = desired.on !== was.on;
   if (changed) {
@@ -250,7 +286,7 @@ async function update(full: boolean, check: () => void) {
   check();
   // Other clients can close a playlist while this window is open. Compare only the
   // summary on each periodic check, without re-downloading every track in every list.
-  const outdated = !sync && recheck && signature(await api.playlists()) !== publishedLists;
+  const outdated = !sync && recheck && await needsRefresh(check);
   check();
   if (sync || recheck) checkAtTime = Date.now() + RECHECK;
   let cleanupError: unknown;
@@ -376,9 +412,8 @@ export async function round(opts: RoundOptions = {}, check = checkAt(version)): 
       const open = pl.visibility === 'public';
       const full = await api.playlist(pl.uid, pl.kind, open);
       check();
-      if (!Array.isArray(full.tracks) && full.trackCount !== 0) throw new Error('Incomplete playlist');
-      if (!open || (full.visibility !== undefined && full.visibility !== 'public')) {
-        for (const row of full.tracks ?? []) closedIds.add(String(row.track?.id ?? row.id));
+      if (!open || full.visibility !== 'public') {
+        for (const row of completeRows(full)) closedIds.add(String(row.id));
       } else {
         const all = await resolveTracks(full, check);
         for (const t of all.filter(isUpload)) openIds.add(String(t.id));
@@ -386,17 +421,19 @@ export async function round(opts: RoundOptions = {}, check = checkAt(version)): 
       }
     }
     check();
+    const likes = opts.only ? [] : await likedIds();
     if (!opts.only) {
-      const liked = await likedList(check);
+      const liked = await likedList(likes, check);
       add(LIKED, tr().common.liked, liked.filter((t) => !closedIds.has(String(t.id)) || openIds.has(String(t.id))));
     }
     check();
     await disk.mkdir(folder);
     check();
-    const there = new Set((await disk.folder(folder)).map((f) => f.name));
+    const inventory = await disk.folder(folder);
+    const there = new Set(inventory.filter((f) => f.size > 0).map((f) => f.name));
     const send = [...wanted].filter(([file]) => !there.has(file));
     // what left every playlist leaves the folder first, so a round cut short (no answer) frees the room too
-    const left = [...there].filter((name) => name !== INDEX && !wanted.has(name));
+    const left = inventory.filter(({ name, size }) => name !== INDEX && (!wanted.has(name) || !size)).map((f) => f.name);
     for (const name of left) {
       check();
       if (!/^[\w-]+\.mp3$/.test(name)) throw new Error('Unexpected shared file');
@@ -421,7 +458,12 @@ export async function round(opts: RoundOptions = {}, check = checkAt(version)): 
     await writeIndex(send.length);
     // the folder opened and marked first: the button shows to a friend while the files go up
     check();
-    if (!opts.folder) await checkPublishing(check);
+    const verifyLists = async () => {
+      if (opts.folder) return;
+      await checkPublishing(check);
+      if (await currentSignature(check) !== signature(mine, likes)) throw new Error('Playlists changed during sharing');
+    };
+    await verifyLists();
     const link = await disk.publish(folder);
     check();
     if (!opts.folder) await checkPublishing(check);
@@ -431,7 +473,9 @@ export async function round(opts: RoundOptions = {}, check = checkAt(version)): 
       for (const pl of mine) {
         check();
         if (readMark(pl.description) === link) continue;
-        await api.setPlaylistDescription(pl.kind, withMark(pl.description, link));
+        const marked = await api.setPlaylistDescription(pl.kind, withMark(pl.description, link));
+        // A description change can bump the revision on its own.
+        if (marked?.revision != null) pl.revision = marked.revision;
       }
     }
     let written = Date.now();
@@ -444,13 +488,20 @@ export async function round(opts: RoundOptions = {}, check = checkAt(version)): 
       // the index again after the first track, then every few or every 10 s
       const left = send.length - i - 1;
       if (left && (i === 0 || (i + 1) % 5 === 0 || Date.now() - written > 10_000)) {
+        await verifyLists();
         await writeIndex(left);
         written = Date.now();
       }
     }
+    // The visibility may have changed on a different device while Disk was fetching audio.
+    // If so, update() revokes the link and retries with a fresh playlist snapshot.
+    if (send.length) await verifyLists();
     await writeIndex(0);
     check();
-    if (!opts.folder) publishedLists = signature(mine);
+    if (!opts.folder) {
+      publishedLists = signature(mine, likes);
+      publishedFiles = new Set([INDEX, ...wanted.keys()]);
+    }
     useShare.setState({ at: Date.now(), tracks: wanted.size, playlists: shared.length });
     return link;
   } catch (e) {
