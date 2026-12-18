@@ -292,7 +292,8 @@ function TrackBlock({ first, compact, children }: { first: boolean; compact: boo
     // A one-block list (the chart on Home, for instance) keeps its download marks
     // and controls even if a shelf above pushes it out of view.
     if (compact || !element || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), {
+    // A fast scroll can deliver both leaving and entering in a single batch for this block.
+    const observer = new IntersectionObserver((entries) => setNear(entries[entries.length - 1].isIntersecting), {
       root: element.closest('.main'),
       rootMargin: '900px 0px',
     });

@@ -5,7 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
-const scripts = ['e2e', 'desktop', 'update', 'login', 'offline'];
+const scripts = ['e2e', 'desktop', 'update', 'login', 'offline', 'upgrade'];
 const failed = [];
 for (const name of scripts) {
   console.log(`\n=== ${name}`);
