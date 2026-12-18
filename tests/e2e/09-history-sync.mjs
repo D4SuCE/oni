@@ -1,6 +1,18 @@
 // e2e: history sync (part of tests/e2e.mjs; run the whole with npm run test:e2e).
 import { page, step, shot, player, waitPlaying } from './harness.mjs';
 
+async function waitForControl(phoneId) {
+  // The same badge also says "Controlled from iPhone". Wait for this specific
+  // target, even if a previous phone was controlling us on the preceding poll.
+  const connected = () => page.evaluate((id) => window.__wave.sync.elsewhere.useElsewhere.getState().controlling?.id === id, phoneId);
+  for (let i = 0; i < 8 && !(await connected()); i++) {
+    await page.evaluate(() => window.__wave.sync.elsewhere.look(true));
+    await page.waitForTimeout(i ? 1000 : 300);
+  }
+  if (!(await connected())) throw new Error('not controlling the target phone');
+  await page.locator('[data-testid="playing-on"]').first().waitFor({ timeout: 5000 });
+}
+
 await step('a track is in History after 5 s while it still plays, not only once the next one starts', async () => {
   // Found by the user: a track heard almost to its end, then Oni closed, never reached History.
   await page.click('[data-testid="next"]');
@@ -128,11 +140,7 @@ await step('another device in the player: its paused track taken up at its secon
     // 2. Playing there: this one is its remote — its track, "Playing on iPhone", the time going on.
     await write(names[0], phone({ playing: true, position: 60, changed: Date.now() + 2000 }));
     // Disk lists a file just written a little late at times (a full run, 25.10.2026): looked at again, as Oni does.
-    for (let i = 0; i < 8 && !(await page.locator('[data-testid="playing-on"]').count()); i++) {
-      await page.evaluate(() => window.__wave.sync.elsewhere.look(true));
-      await page.waitForTimeout(i ? 1000 : 300);
-    }
-    await page.locator('[data-testid="playing-on"]').first().waitFor({ timeout: 5000 });
+    await waitForControl(phoneId);
     const on = await page.locator('[data-testid="playing-on"]').first().innerText();
     if (!/iPhone/.test(on)) throw new Error(`playing on: "${on}"`);
     const p1 = await page.evaluate(() => window.__wave.usePlayer.getState().position);
@@ -237,11 +245,7 @@ await step('the full remote: what a remote starts (a list, «Своя волна
       v: 1, device: { id: phoneId, platform: 'ios' }, queue: chart, index: 0, offset: 0, title: 'e2e phone', playing: true, position: 30,
       duration: (chart[0].durationMs || 180000) / 1000, shuffle: false, repeat: 'off', at: Date.now(), changed: Date.now() + 5000, test: true,
     });
-    for (let i = 0; i < 8 && !(await page.locator('[data-testid="playing-on"]').count()); i++) {
-      await page.evaluate(() => window.__wave.sync.elsewhere.look(true));
-      await page.waitForTimeout(i ? 1000 : 300);
-    }
-    await page.locator('[data-testid="playing-on"]').first().waitFor({ timeout: 5000 });
+    await waitForControl(phoneId);
 
     // 1. This one is the remote: a list started here goes there, with its tracks; nothing plays here.
     await page.evaluate((list) => window.__wave.playTracks(list, 1, 'e2e remote list'), chart.slice(0, 3));
@@ -270,7 +274,11 @@ await step('the full remote: what a remote starts (a list, «Своя волна
     if (here.n !== 4 || here.id !== String(chart[2].id)) throw new Error(`the phone's list here: ${JSON.stringify(here)}`);
     await waitPlaying(0.5);
     await write(names[2], { v: 1, from: { id: phoneId, platform: 'ios' }, at: Date.now(), commands: [{ id: `${phoneId}.2`, at: Date.now(), fn: 'playOwnWave', args: [] }] });
-    await lookUntil(() => window.__wave.usePlayer.getState().source?.station?.seed === 'oni:own');
+    // The old audio can keep playing while the station has no track yet.
+    await lookUntil(() => {
+      const state = window.__wave.usePlayer.getState();
+      return state.source?.station?.seed === 'oni:own' && Boolean(state.queue[state.index]) && !state.loading;
+    });
     await waitPlaying(0.5, 60000);
   } finally {
     await page.evaluate(() => window.__wave.audio.pause());
