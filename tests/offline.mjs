@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { steps } from './step.mjs';
+import { openSealed } from './sealed.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'wave-offline-'));
@@ -83,9 +84,9 @@ await step('download a track: encrypted on disk, then it plays from the file', a
   await page.waitForFunction(() => window.__wave.offline.entries()[0]?.cover, null, { timeout: 15000 });
   const files = trackFiles().sort();
   if (files.length !== 2 || !files[0].endsWith('.jpg') || !files[1].endsWith('.oni')) throw new Error(`files: ${files}`);
-  const head = fs.readFileSync(path.join(offlineDir, files[1])).subarray(0, 4096);
-  // Not an mp3 anyone can open: no ID3 tag, no MPEG frame sync at the start.
-  if (head.includes(Buffer.from('ID3')) || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0)) throw new Error('the file on disk is plain audio');
+  const sealed = fs.readFileSync(path.join(offlineDir, files[1]));
+  const key = await page.evaluate(() => window.__wave.offline.rawKey());
+  openSealed(sealed, key);
 
   await row.locator('.tr-play').click();
   await playingFromFile(page);

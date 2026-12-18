@@ -1,6 +1,7 @@
 // Offline unit tests for downloaded tracks (src/player/offline.ts): in-memory files, a fake
 // network and the real Web Crypto.
 // Run: npm run test:offline
+import { openSealed } from './sealed.mjs';
 import type { Track } from '../src/api/types.ts';
 import { audioType, OfflineLibrary, type OfflineDeps } from '../src/player/offline.ts';
 import { RemovedDownloads } from '../src/player/removedDownloads.ts';
@@ -61,14 +62,39 @@ await test('download: the file on disk is encrypted, and opens back to the exact
   await lib.download(track('1'));
   assert(lib.has('1') && lib.entries().length === 1, 'indexed');
   const file = disk.get('1.oni')!;
-  const text = new TextDecoder('latin1').decode(file);
-  assert(!text.includes('ID3') && !text.includes('fake audio'), 'no plain audio on disk');
+  assert(openSealed(file, await lib.rawKey()).equals(Buffer.from(audioOf('1'))), 'authenticated encrypted download');
   const { blob, entry } = await lib.open('1');
   assert(blob.type === 'audio/mpeg' && entry.bitrate === 192, `type ${blob.type}`);
   const back = new Uint8Array(await blob.arrayBuffer());
   const want = new Uint8Array(audioOf('1'));
   assert(back.length === want.length && back.every((b, i) => b === want[i]), 'same bytes after decryption');
   assert(lib.totalSize() === file.length, 'size counted');
+});
+
+await test('download: audio signatures in the nonce are harmless, broken tags and plaintext are refused', async () => {
+  const { lib, disk, deps } = setup();
+  // A fresh test library with one file. Force both signatures the old heuristics rejected.
+  const key = await lib.rawKey();
+  deps.crypto = {
+    subtle: crypto.subtle,
+    getRandomValues(bytes: Uint8Array) {
+      crypto.getRandomValues(bytes);
+      if (bytes.length === 12) bytes.set([0xff, 0xe0, 0x49, 0x44, 0x33]);
+      return bytes;
+    },
+  } as Crypto;
+  await lib.keep(track('1'), audioOf('1'), 'mp3', 192);
+  const bytes = disk.get('1.oni')!;
+  const want = Buffer.from(audioOf('1'));
+  assert(bytes[0] === 255 && Buffer.from(bytes).indexOf('ID3') === 2, 'exercised both previous false positives');
+  assert(openSealed(bytes, key).equals(want), 'valid despite random audio signatures');
+  const bad = bytes.slice();
+  bad[bad.length - 1] ^= 1;
+  for (const invalid of [bad, want, Buffer.concat([bytes, want])]) {
+    let rejected = false;
+    try { openSealed(invalid, key); } catch { rejected = true; }
+    assert(rejected, 'reject a changed tag, an unencrypted file or trailing audio');
+  }
 });
 
 await test('download: asking twice while it runs fetches once', async () => {
@@ -107,7 +133,7 @@ await test('keep: audio fetched elsewhere (background downloads) is stored like 
   const { lib, disk, fetches } = setup();
   await lib.keep(track('30'), audioOf('30'), 'mp3', 192);
   assert(lib.has('30') && fetches() === 0, 'kept without a fetch');
-  assert(!new TextDecoder('latin1').decode(disk.get('30.oni')!).includes('fake audio'), 'encrypted on disk');
+  assert(openSealed(disk.get('30.oni')!, await lib.rawKey()).equals(Buffer.from(audioOf('30'))), 'authenticated encrypted download');
   const back = new Uint8Array(await (await lib.open('30')).blob.arrayBuffer());
   assert(back.length === audioOf('30').byteLength, 'opens back');
 });
