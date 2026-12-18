@@ -283,23 +283,25 @@ export function useRowsShown(total: number) {
 /** Keep the height, order and drag positions of every row. Only nearby blocks need
  * buttons, store subscriptions, cover reads and download indicators. Unlike a timer,
  * scrolling back also releases the previous blocks (including their object URLs). */
-function TrackBlock({ first, children }: { first: boolean; children: (visible: boolean) => ReactNode }) {
+function TrackBlock({ first, compact, children }: { first: boolean; compact: boolean; children: (visible: boolean) => ReactNode }) {
   const block = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(first || typeof IntersectionObserver === 'undefined');
   const [focused, setFocused] = useState(false);
   useEffect(() => {
     const element = block.current;
-    if (!element || typeof IntersectionObserver === 'undefined') return;
+    // A one-block list (the chart on Home, for instance) keeps its download marks
+    // and controls even if a shelf above pushes it out of view.
+    if (compact || !element || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), {
       root: element.closest('.main'),
       rootMargin: '900px 0px',
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [compact]);
   return (
     <div ref={block} className="track-block" onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
-      {children(near || focused)}
+      {children(compact || near || focused)}
     </div>
   );
 }
@@ -377,7 +379,7 @@ export function TrackList({
         </div>
       )}
       {(opened ? groups : groups.slice(0, 1)).map((indices, n) => (
-        <TrackBlock key={n} first={n === 0}>
+        <TrackBlock key={n} first={n === 0} compact={!longer}>
           {(visible) => indices.map((i) => {
             const t = tracks[i];
             const active = t.id === currentId;

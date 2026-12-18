@@ -62,8 +62,8 @@ function useShortcuts() {
         e.preventDefault();
         return historyStep(e.key === 'ArrowLeft' ? 'back' : 'forward');
       }
-      const el = e.target as HTMLElement;
-      if (el.closest('input, textarea, [contenteditable]') && !(e.ctrlKey && e.key.toLowerCase() === 'f')) return;
+      const el = e.target;
+      if (el instanceof Element && el.closest('input, textarea, [contenteditable]') && !(e.ctrlKey && e.key.toLowerCase() === 'f')) return;
       const ctrl = e.ctrlKey || e.metaKey;
       if (e.code === 'Space' && !ctrl) {
         e.preventDefault();
