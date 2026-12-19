@@ -29,6 +29,8 @@ html[data-theme=akane] [data-view=backup] .shared-row{grid-template-columns:24px
 html[data-theme=akane] .shared-row .tr-title,html[data-theme=akane] .import-title{font-weight:600}
 html[data-theme=akane] .import-create.glass{border:1px solid var(--line);background:#fff;box-shadow:0 4px 36px #3020130d}
 html[data-theme=akane] .import-create input{background:var(--paper);color:var(--text);min-width:0}
+html[data-theme=akane] .import-choices{background:var(--panel)}
+html[data-theme=akane] :is(.import-choice.taken,.crash-details){background:var(--hover)}
 html[data-theme=akane] .import-row.found .import-mark{color:var(--text)}
 html[data-theme=akane] :is([data-view=backup],[data-view=shared],[data-view=import]) .kicker{color:var(--text);display:flex;align-items:center;gap:10px;font-weight:650}
 html[data-theme=akane] :is([data-view=backup],[data-view=shared],[data-view=import]) .kicker:before{content:'';width:10px;height:10px;flex-shrink:0;border-radius:50%;background:var(--accent)}
