@@ -1,0 +1,47 @@
+/* Keep the shared controls, animations and window dragging from Oni. Reset the
+   painting, glass and spacing of the desktop regions that have their own layout. */
+html[data-theme=akane] .app-root { --sidebar: 224px }
+html[data-theme=akane] .app-root.sidebar-collapsed { --sidebar: var(--rail) }
+html[data-theme=akane].ios { --titlebar: 0px }
+html[data-theme=akane].ios .main-drag { display: none }
+html[data-theme=akane] .sidebar {
+  gap: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-theme=akane] .sidebar-top { padding: 0; margin: 0 }
+html[data-theme=akane] .logo-name { font: inherit; letter-spacing: inherit }
+html[data-theme=akane] .nav-item { color: var(--text); background: transparent }
+html[data-theme=akane] .nav-item.active { background: transparent }
+html[data-theme=akane] .nav-item.active svg { color: inherit }
+html[data-theme=akane] .nav-section { color: inherit; text-transform: none; letter-spacing: inherit; opacity: 1 }
+html[data-theme=akane] .nav-playlists { display: block; margin: 0 }
+html[data-theme=akane] .playerbar { margin: 0; padding: 0; border-radius: 0; overflow: visible }
+html[data-theme=akane] .playerbar .pb-cover { border-radius: 4px }
+html[data-theme=akane] .playerbar .pb-empty { padding: 0 }
+html[data-theme=akane] .playerbar .seek .time:last-child { text-align: left }
+html[data-theme=akane] .main { scroll-padding-top: var(--titlebar) }
+html[data-theme=akane]:not(.ios) .main-drag { height: 26px }
+html[data-theme=akane] .home-top .greeting { margin: 0; color: var(--text) }
+html[data-theme=akane] .wave-hero { background: var(--paper); border: 0; border-radius: 0 }
+html[data-theme=akane] .wave-content { padding: 0 }
+html[data-theme=akane] .wave-actions { margin: 0; gap: 0; flex-wrap: nowrap }
+html[data-theme=akane] .wave-footer { margin: 0 }
+html[data-theme=akane] .wave-hero .wave-desc { max-width: none }
+html[data-theme=akane] .section-head { justify-content: flex-start }
+html[data-theme=akane] .section-head h2 { text-transform: none }
+html[data-theme=akane] .card { padding: 0; border-radius: 0; background: none }
+html[data-theme=akane] .card-title { margin: 0 }
+html[data-theme=akane] .card-play,
+html[data-theme=akane] .card-cover .cover,
+html[data-theme=akane] .mix-art { box-shadow: none }
+html[data-theme=akane] .mix-collage::after { display: none }
+html[data-theme=akane] .mix-collage img { min-width: 0; min-height: 0 }
+html[data-theme=akane] .icon-btn.on { color: var(--accent) }
+html[data-theme=akane].mini-window { background: transparent }
+html[data-theme=akane].mini-window .logo-mark { display: none }
+html[data-theme=akane].mini-window .mini-cover:not(:has(img))::before {
+  content: '鬼';
+  font: 40px/1 var(--font-brush);
+}

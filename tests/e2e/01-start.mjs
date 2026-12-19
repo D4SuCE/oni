@@ -106,3 +106,129 @@ await step('button labels sit in the middle of the button', async () => {
   const bad = off.filter((b) => Math.abs(b.off) > 0.6);
   if (!off.length || bad.length) throw new Error(`${off.length} buttons, off-centre (px, + is low): ${JSON.stringify(bad)}`);
 });
+
+await step('Akane theme in Settings: persists after a reload, playlists pop out without moving the page, back to Oni', async () => {
+  const scheme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  const scene = page.locator('.wave-scene');
+  const original = await scene.evaluate((el) => getComputedStyle(el).backgroundImage);
+  const selected = (theme) => page.locator(`html[data-theme="${theme}"] [data-testid="theme-${theme}"][aria-pressed="true"]`).waitFor({ timeout: 5000 });
+  await page.getByTestId('nav-settings').click();
+  await selected('oni');
+  if (await scheme() !== 'dark') throw new Error('Oni should still be dark by default');
+  try {
+    await page.getByTestId('theme-akane').click();
+    await selected('akane');
+    if (await scheme() !== 'light') throw new Error('Akane did not turn light immediately');
+    await page.reload();
+    await page.waitForSelector('.wave-hero');
+    if (await page.locator('html').getAttribute('data-theme') !== 'akane' || await scheme() !== 'light') throw new Error('Akane not restored');
+    await scene.evaluate(async (el, original) => {
+      const background = getComputedStyle(el).backgroundImage;
+      if (background === original) throw new Error('Akane still shows the original artwork');
+      const image = new Image();
+      image.src = background.slice(5, -2);
+      await image.decode();
+    }, original);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all(document.querySelector('.view-enter').getAnimations().map((a) => a.finished));
+    });
+    await shot('01-akane-home');
+    const main = page.locator('main');
+    const before = await main.boundingBox();
+    const shortcut = page.getByTestId('nav-playlists');
+    await shortcut.click();
+    await page.locator('.playlist-popup').waitFor({ timeout: 5000 });
+    const after = await main.boundingBox();
+    if (before.x !== after.x || before.width !== after.width) throw new Error('opening playlists moved the page');
+    await page.keyboard.press('Escape');
+    await page.locator('.nav-playlists').waitFor({ state: 'hidden', timeout: 5000 });
+    if (await shortcut.getAttribute('aria-expanded') !== 'false') throw new Error('playlists still open');
+    await page.getByTestId('nav-settings').click();
+    await selected('akane');
+  } finally {
+    if (!await page.getByTestId('theme-oni').isVisible()) await page.getByTestId('nav-settings').click();
+    await page.getByTestId('theme-oni').click();
+    await selected('oni');
+    await page.getByTestId('nav-home').click();
+  }
+  if (await scheme() !== 'dark' || await page.getByTestId('nav-playlists').isVisible()) throw new Error('Oni not restored');
+});
+
+await step('Akane theme and Oni: Liked songs stays on one line as the sidebar opens', async () => {
+  const toggle = page.getByTestId('sidebar-toggle');
+  const language = (name) => page.locator('.segmented button', { hasText: name }).click();
+  await page.getByTestId('nav-settings').click();
+  const wraps = [];
+  try {
+    for (const lang of ['English', 'Русский']) {
+      await language(lang);
+      for (const theme of ['oni', 'akane']) {
+        await page.getByTestId(`theme-${theme}`).click();
+        await page.evaluate(() => document.fonts.ready);
+        const lines = await toggle.evaluate(async (button) => {
+          // A screenshot of the fully open sidebar misses the first few frames.
+          const label = document.querySelector('[data-testid="nav-liked"] .nav-label');
+          const range = document.createRange();
+          range.selectNodeContents(label);
+          button.click();
+          let max = 0;
+          const start = performance.now();
+          do {
+            await new Promise(requestAnimationFrame);
+            max = Math.max(max, new Set([...range.getClientRects()].map((rect) => rect.top)).size);
+          } while (performance.now() - start < 320);
+          return max;
+        });
+        if (lines !== 1) wraps.push(`${theme}/${lang}: ${lines} lines`);
+        await toggle.click();
+        await page.waitForTimeout(300);
+      }
+    }
+    if (wraps.length) throw new Error(wraps.join(', '));
+  } finally {
+    if (await page.locator('.sidebar:not(.collapsed)').count()) await toggle.click();
+    await language('Русский');
+    await page.getByTestId('theme-oni').click();
+    await page.getByTestId('nav-home').click();
+  }
+});
+
+await step('Akane theme: window transparency is independent and survives a reload', async () => {
+  const slider = page.getByTestId('see-through');
+  const open = () => page.getByTestId('nav-settings').click();
+  const checkPaper = async (alpha) => {
+    const observed = await page.evaluate(() => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      return ['html', '.app-root', 'footer.playerbar'].map((selector) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = getComputedStyle(document.querySelector(selector)).backgroundColor;
+        ctx.fillRect(0, 0, 1, 1);
+        return ctx.getImageData(0, 0, 1, 1).data[3];
+      });
+    });
+    if (observed[0] || Math.abs(observed[1] - alpha) > 1 || observed[2]) throw new Error(`window alpha: ${observed}`);
+  };
+  await open();
+  const original = await slider.inputValue();
+  try {
+    await page.getByTestId('theme-akane').click();
+    if (await slider.inputValue() !== '0') throw new Error('Akane should start opaque');
+    await checkPaper(255);
+    await slider.press('End');
+    if (await slider.inputValue() !== '80') throw new Error('missing Akane slider range');
+    await checkPaper(51);
+    await page.getByTestId('theme-oni').click();
+    if (await slider.inputValue() !== original) throw new Error('Oni transparency changed');
+    await page.reload();
+    await open();
+    await page.getByTestId('theme-akane').click();
+    if (await slider.inputValue() !== '80') throw new Error('Akane transparency lost');
+    await checkPaper(51);
+  } finally {
+    await page.getByTestId('theme-akane').click();
+    await slider.press('Home');
+    await page.getByTestId('theme-oni').click();
+    await page.getByTestId('nav-home').click();
+  }
+});

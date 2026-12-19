@@ -12,10 +12,11 @@ import { OniVolume } from './player/volume.ts';
 import { usePhoneSound } from './player/phoneSound.ts';
 import { background } from './ui/offline.ts';
 import { EQ_PRESETS, EQ_Q, eqResponse } from './player/eqCurve.ts';
-import { registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 
 type Wave = {
   audio: HTMLAudioElement;
+  navigate(route: import('./store.ts').Route): void;
   usePlayer: { getState(): { queue: { id: string; title: string }[]; index: number } };
   offline: { download(t: unknown): Promise<void>; has(id: string): boolean } | null;
   playTracks(tracks: unknown[], index: number, title: string): Promise<void>;
@@ -789,6 +790,62 @@ async function uploadPlays() {
   report('upload-plays', Boolean(playing), `"${found.title}" at ${wave().audio.currentTime.toFixed(1)} s`);
 }
 
+/** Both theme choices must be reachable on the phone and change the current Settings page in place. */
+async function themes() {
+  wave().navigate({ name: 'settings' });
+  await until(() => document.querySelector('[data-testid="theme-akane"]'), 5000);
+  const root = document.documentElement;
+  const select = async (name: string, scheme: string) => {
+    const button = document.querySelector<HTMLElement>(`[data-testid="theme-${name}"]`);
+    if (!button) return false;
+    button.scrollIntoView({ block: 'center' });
+    const reachable = await until(() => {
+      const { left, right, top, height, width } = button.getBoundingClientRect();
+      return left >= 0 && right <= innerWidth && button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    }, 3000);
+    button.click();
+    const applied = await until(() => root.dataset.theme === name && getComputedStyle(root).colorScheme === scheme && button.getAttribute('aria-pressed') === 'true', 3000);
+    return reachable && applied && button.isConnected;
+  };
+  let light = false;
+  let dark = false;
+  try {
+    light = await select('akane', 'light') && localStorage.getItem('ui.theme') === 'akane';
+    if (light) {
+      click('[data-testid="nav-home"]');
+      // The DOM can already contain Home while the simulator still shows dark Settings.
+      // Check the actual illustration and wait for the page transition and WebKit's paint.
+      const art = new Image();
+      light = await until(() => {
+        const scene = document.querySelector('.wave-hero .wave-scene');
+        if (!scene || !scene.getBoundingClientRect().height) return false;
+        const url = getComputedStyle(scene).backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1];
+        if (!url?.includes('akane')) return false;
+        if (!art.hasAttribute('src')) art.src = url;
+        const moving = scene.closest('.view-enter')?.getAnimations().some((a) => a.playState === 'running');
+        return art.naturalWidth && !moving && root.dataset.theme === 'akane';
+      }, 10000);
+      if (light) {
+        let painted = false;
+        void Promise.all([art.decode(), document.fonts.ready]).then(() => {
+          requestAnimationFrame(() => requestAnimationFrame(() => { painted = true; }));
+        }).catch(() => {});
+        light = await until(() => painted, 10000);
+        if (light) {
+          await sleep(1500); // WKWebView commits the finished frame to the native window asynchronously.
+          await picture('akane-home');
+        }
+      }
+    }
+  } finally {
+    wave().navigate({ name: 'settings' });
+    await until(() => document.querySelector('[data-testid="theme-oni"]'), 5000);
+    dark = await select('oni', 'dark');
+  }
+  const native = Capacitor.isPluginAvailable('OniTheme');
+  report('theme', native && light && dark, `native plugin ${native}, Akane ${light}, Oni ${dark}`);
+}
+
 /** Settings → Voice commands: a button per shared shortcut, each opening its iCloud page (not followed). */
 function voiceShortcuts() {
   const app = (window as unknown as { __wave: { navigate(r: unknown): void } }).__wave;
@@ -1300,8 +1357,22 @@ async function importList() {
     return true;
   };
   const rows = (state?: string) => document.querySelectorAll(`[data-testid="import-row"]${state ? `[data-state="${state}"]` : ''}`).length;
-  w.navigate({ name: 'import' });
-  await until(() => document.querySelector('[data-testid="import-input"]'), 5000);
+  w.navigate({ name: 'library', tab: 'playlists' });
+  const tools = '[data-testid="playlist-actions"]';
+  await until(() => document.querySelector(tools), 5000);
+  const actions = document.querySelector(tools);
+  actions?.scrollIntoView({ block: 'center' });
+  const reachable = await until(() => {
+    const buttons = [...(actions?.querySelectorAll('button') ?? [])];
+    return actions?.closest('section')?.matches(':last-child') && buttons.length === 2 && buttons.every((button) => {
+      const { left, top, width, height } = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    });
+  }, 5000);
+  click(`${tools} [data-testid="import-card"]`);
+  const opened = await until(() => document.querySelector('[data-testid="import-input"]'), 5000);
+  report('library-tools', reachable && opened, `last buttons reachable ${reachable}, import opened ${opened}`);
+  if (!opened) return;
   type('Кино — Группа крови\nDaft Punk — One More Time');
   await sleep(100);
   click('[data-testid="import-find"]');
@@ -1712,6 +1783,7 @@ export async function runSmoke() {
     await twice(eqMatch);
     await twice(eqButton);
     await twice(voiceShortcuts);
+    await twice(themes);
     await twice(animLight);
     await twice(updateCheck);
   } catch (e) {

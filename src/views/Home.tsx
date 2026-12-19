@@ -1,5 +1,5 @@
 import { RefreshCw, Search, Settings } from 'lucide-react';
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { api } from '../api/client.ts';
 import { MixCard, useGenreTitles } from '../components/Mixes.tsx';
 import { loadRecs, loadSmart, shownSmart, useRecs } from '../recs/index.ts';
@@ -10,6 +10,7 @@ import { useLang, useT } from '../i18n.ts';
 import { playLog, playTracks } from '../player/player.ts';
 import { isOwn, navigate, useApp } from '../store.ts';
 import { isIos } from '../ui/platform.ts';
+import { useTheme } from '../ui/theme.ts';
 import { useUpdate } from '../ui/update.ts';
 import { cx, useAsync } from '../ui/util.ts';
 import { LikedSongsCard } from './Library.tsx';
@@ -21,12 +22,28 @@ async function playAlbum(id: number) {
 
 function ForYou() {
   const t = useT();
+  const theme = useTheme();
   const ready = useApp((s) => s.libraryReady);
   const { status, mixes, refreshing } = useRecs();
   const genres = useGenreTitles();
   useEffect(() => {
     if (ready) loadRecs();
   }, [ready]);
+  // Akane has no scrollbar here. Page through the shelf with the mouse wheel, but let
+  // the page scroll normally at either end and leave horizontal trackpad gestures alone.
+  const connectWheel = useCallback((node: HTMLDivElement | null) => {
+    if (isIos || theme !== 'akane' || !node) return;
+    const shelf = node.querySelector<HTMLElement>('.shelf')!;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      const max = shelf.scrollWidth - shelf.clientWidth;
+      if (e.deltaY > 0 ? shelf.scrollLeft >= max - 1 : shelf.scrollLeft <= 1) return;
+      e.preventDefault();
+      shelf.scrollBy({ left: Math.sign(e.deltaY) * shelf.clientWidth, behavior: 'smooth' });
+    };
+    shelf.addEventListener('wheel', onWheel, { passive: false });
+    return () => shelf.removeEventListener('wheel', onWheel);
+  }, [theme]);
   return (
     <>
       <Section
@@ -44,7 +61,7 @@ function ForYou() {
         ) : !mixes.length ? (
           <div className="empty-hint">{t.recs.notEnough}</div>
         ) : (
-          <div data-testid="for-you">
+          <div ref={connectWheel} data-testid="for-you">
             <Shelf>
               {mixes.map((m) => (
                 <MixCard key={m.id} mix={m} genres={genres} />

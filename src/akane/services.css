@@ -1,0 +1,103 @@
+/* Shared utility views. */
+html[data-theme=akane] .panel.glass{box-shadow:none;background:transparent;backdrop-filter:none;border:0;border-radius:0;border-top:1px solid var(--line);margin:0;padding:24px 0}
+html[data-theme=akane] .panel h3{font-size:22px;letter-spacing:-.04em;margin:0 0 15px}
+html[data-theme=akane] .settings-row{padding:9px 0;gap:12px}
+html[data-theme=akane] .settings-row,html[data-theme=akane] .panel .toggle-row{line-height:1.35;font-size:15px;font-weight:550}
+html[data-theme=akane] .panel .hint{font-weight:400;font-size:13px;letter-spacing:-.01em;line-height:1.5}
+html[data-theme=akane] .panel .slider-head{font-size:15px;font-weight:550}
+html[data-theme=akane] .glass .switch:not(:checked){background:#b3b0ae}
+html[data-theme=akane] .glass .switch:checked{background:var(--accent)}
+html[data-theme=akane] .glass .switch:after{background:white}
+html[data-theme=akane] .glass .segmented,html[data-theme=akane] .segmented{background:#ebe9e8}
+html[data-theme=akane] .segmented .active{box-shadow:none;background:var(--accent);color:white}
+html[data-theme=akane] .shared-row,html[data-theme=akane] .import-row{border-bottom:1px solid var(--line);padding-block:14px}
+html[data-theme=akane] .import-input.glass{background:#fff;border:1px solid var(--line);box-shadow:none;backdrop-filter:none;color:var(--text);font:500 15px/1.5 var(--font);padding:18px}
+html[data-theme=akane] .login{isolation:isolate;position:relative;display:grid;align-items:center;justify-items:start;background:var(--paper);padding:0 7vw;height:100%;overflow:auto}
+html[data-theme=akane] .login:after{content:'';position:absolute;inset:0 0 auto auto;width:61%;height:100%;background:url('../assets/akane.png') no-repeat center top/cover;mix-blend-mode:multiply;z-index:-1}
+html[data-theme=akane] .login-card.glass{background:none;border:0;box-shadow:none;backdrop-filter:none;padding:26px 0;text-align:left;width:clamp(302px,31vw,495px);border-radius:0}
+html[data-theme=akane] .login-card .logo-mark{display:none}
+html[data-theme=akane] .login-card h1{font-size:clamp(70px,8vw,130px);font-weight:700;line-height:.96;letter-spacing:-.065em;margin:0;text-transform:uppercase}
+html[data-theme=akane] .login-card p.muted{font-size:clamp(17px,1.35vw,22px);margin:15px 0 40px}
+html[data-theme=akane] .login-card .or{margin:22px 0 10px;color:var(--text-2)}
+html[data-theme=akane] .login-card .token-form{display:flex;gap:10px}
+html[data-theme=akane] .token-form .input{min-width:0}
+html[data-theme=akane] .login-hint{margin-top:4px}
+html[data-theme=akane] .login:after{width:63%;background-position:66% top;mask-image:linear-gradient(to right,transparent,#000 12%)}
+html[data-theme=akane] .login-card h1{padding:0;text-indent:-.045em}
+html[data-theme=akane] :is(.import-row,.shared-row){border-radius:0}
+html[data-theme=akane] [data-view=backup] .shared-row{grid-template-columns:24px minmax(0,1fr) max-content;gap:14px;padding:13px 0}
+html[data-theme=akane] .shared-row .tr-title,html[data-theme=akane] .import-title{font-weight:600}
+html[data-theme=akane] .import-create.glass{border:1px solid var(--line);background:#fff;box-shadow:0 4px 36px #3020130d}
+html[data-theme=akane] .import-create input{background:var(--paper);color:var(--text);min-width:0}
+html[data-theme=akane] .import-choices{background:var(--panel)}
+html[data-theme=akane] :is(.import-choice.taken,.crash-details){background:var(--hover)}
+html[data-theme=akane] .import-row.found .import-mark{color:var(--text)}
+html[data-theme=akane] :is([data-view=backup],[data-view=shared],[data-view=import]) .kicker{color:var(--text);display:flex;align-items:center;gap:10px;font-weight:650}
+html[data-theme=akane] :is([data-view=backup],[data-view=shared],[data-view=import]) .kicker:before{content:'';width:10px;height:10px;flex-shrink:0;border-radius:50%;background:var(--accent)}
+html[data-theme=akane] .panel :is(.update-actions,.segmented){flex-wrap:wrap;max-width:100%}
+html[data-theme=akane] .panel .settings-row>div{min-width:0}
+html[data-theme=akane] .panel .update-actions .btn{flex-shrink:0}
+html[data-theme=akane] .recap-stats{gap:0;align-items:stretch;margin:26px 0}
+html[data-theme=akane] .recap-stat{border:none;background:none;border-radius:0;padding:0 clamp(14px,2.4vw,48px)}
+html[data-theme=akane] .recap-stat+.recap-stat{border-left:1px solid var(--line)}
+html[data-theme=akane] .recap-stat:first-child{padding-left:0}
+html[data-theme=akane] .recap-stat b{font-size:clamp(34px,3.8vw,72px);color:var(--text);font-weight:700;letter-spacing:-.055em;line-height:1.04}
+html[data-theme=akane] .recap-stat:first-child b{color:var(--accent)}
+html[data-theme=akane] .recap-artist .recap-rank{color:#fff;background:var(--accent)}
+html[data-theme=akane] .stories{background:#1b100d6b;backdrop-filter:blur(10px)}
+html[data-theme=akane] .story-card{background:var(--paper);color:var(--text);isolation:isolate}
+html[data-theme=akane] .story-intro:after{position:absolute;inset:auto 0 0;height:52%;content:'';z-index:-1;background:url('../assets/akane.png') no-repeat center top/cover;mix-blend-mode:multiply;mask-image:linear-gradient(transparent,#000 15%)}
+html[data-theme=akane] .story-intro{justify-content:flex-start;padding-top:max(12vh,calc(var(--safe-top,0px) + 52px))}
+html[data-theme=akane] .story-intro .story-center{gap:10px}
+html[data-theme=akane] .story-kanji{font-family:var(--font-brush);font-size:clamp(55px,10vh,110px);color:var(--text)}
+html[data-theme=akane] .story-title{letter-spacing:-.045em;padding:0}
+html[data-theme=akane] .story-close,html[data-theme=akane] .story-nav{color:var(--text);background:var(--paper)}
+html[data-theme=akane] .story-summary-grid > div{background:var(--panel)}
+html[data-theme=akane] .story-summary-grid span{color:var(--text)}
+html[data-theme=akane] .story-frame .story-progress{background:var(--line)}
+html[data-theme=akane] .story-bar::before{content:'';grid-area:2/1;background:var(--line);border-radius:3px}
+html[data-theme=akane] .story-frame .story-progress.done,html[data-theme=akane] .story-frame .story-progress i,html[data-theme=akane] .story-frame .story-bar i{background:var(--accent)}
+html[data-theme=akane] .story-frame .story-cover{box-shadow:none}
+html[data-theme=akane].ios .story-bars-top{top:calc(var(--ak-top) + 12px)}
+html[data-theme=akane].ios .story-close{top:calc(var(--ak-top) + 22px)}
+html[data-theme=akane].ios .login{display:flex;flex-direction:column;justify-content:flex-start;padding:var(--ak-top) 0 calc(10px + var(--ak-bottom))}
+html[data-theme=akane].ios .login:after{position:relative;inset:auto;order:-1;width:100%;height:min(38vh,70vw);background-size:contain;background-position:50% 100%;mask-image:none;flex:none}
+html[data-theme=akane].ios .login-card.glass{width:calc(100% - var(--ak-left) - var(--ak-right));max-width:490px;padding:20px 0}
+html[data-theme=akane].ios .login-card h1{font-size:50px}
+html[data-theme=akane].ios .login-card p.muted{font-size:15px;line-height:1.36;margin:12px 0 24px}
+html[data-theme=akane].ios .login-card .or{margin:18px 0 8px}
+html[data-theme=akane].ios .panel.glass{padding:21px 0}
+html[data-theme=akane].ios .panel .settings-row{flex-wrap:wrap;gap:10px}
+html[data-theme=akane].ios .panel .settings-row:has(.update-actions,.segmented,[data-testid=backup-open]){align-items:flex-start;flex-direction:column}
+html[data-theme=akane].ios .panel .update-actions{gap:7px;justify-content:flex-start}
+html[data-theme=akane].ios .panel .update-actions .btn{padding-inline:11px;min-height:42px}
+html[data-theme=akane].ios .panel .settings-row .segmented{width:100%;min-width:0}
+html[data-theme=akane].ios .panel .settings-row .segmented>button{flex:auto}
+html[data-theme=akane].ios .panel .settings-row .btn{white-space:normal}
+html[data-theme=akane].ios .recap-stats{grid-template-columns:1fr 1fr;row-gap:24px}
+html[data-theme=akane].ios .recap-stat:nth-child(odd){border:0;padding-left:0}
+html[data-theme=akane].ios .recap-stat:nth-child(even){padding-right:0;padding-left:22px}
+html[data-theme=akane].ios .recap .lib-actions,html[data-theme=akane].ios [data-view=shared] .page-actions,html[data-theme=akane].ios .import-page .page-actions{height:auto;flex-wrap:wrap;gap:9px}
+html[data-theme=akane].ios :is(.recap .lib-actions,[data-view=shared] .page-actions) .btn.glass-btn{font-size:0;gap:0;padding:0;flex:0 0 44px;width:44px;height:44px}
+html[data-theme=akane].ios :is(.recap .lib-actions,[data-view=shared] .page-actions) .btn.glass-btn svg{width:19px;height:19px;display:block}
+html[data-theme=akane].ios [data-view=shared] .page-actions .muted{flex:1 0 100%;padding-top:2px}
+html[data-theme=akane].ios .import-page .page-actions .btn{font-size:14px;width:auto;padding-inline:16px;flex:auto;min-height:44px}
+html[data-theme=akane].ios .import-create.glass{position:static;margin-top:18px}
+html[data-theme=akane].ios .import-create .btn{width:100%;min-height:44px;white-space:normal}
+html[data-theme=akane].ios .import-input.glass{font-size:16px;padding:14px}
+html[data-theme=akane].ios [data-view=backup] .shared-row{gap:8px;grid-template-columns:20px minmax(0,1fr) max-content}
+html[data-theme=akane].ios [data-view=backup] .shared-row .btn{font-size:12px;min-height:40px;padding-inline:9px}
+html[data-theme=akane].ios [data-view=backup] .shared-row :is(.import-title,.import-sub){white-space:normal;overflow-wrap:anywhere}
+html[data-theme=akane].ios .stats-table{font-size:clamp(11px,3.3vw,13px)}
+html[data-theme=akane].ios .stats-table :is(td,th){padding:9px 3px}
+html[data-theme=akane].ios .stats-table th{text-align:right}
+html[data-theme=akane].ios .stats-table td:not(:first-child){text-align:right}
+html[data-theme=akane].ios .stats-table :is(th,td):first-child{text-align:left;padding-left:0}
+html[data-theme=akane].ios .stats-table .stats-bar{display:none}
+@media(max-width:355px),(max-height:610px){
+ html[data-theme=akane].ios .story-title{font-size:24px}
+ html[data-theme=akane].ios .story-center{gap:8px}
+ html[data-theme=akane].ios .story-note{font-size:13px}
+ html[data-theme=akane].ios .panel .update-actions .btn{font-size:13px;padding-inline:9px}
+ html[data-theme=akane].ios [data-view=backup] .shared-row .btn svg{display:none}
+}

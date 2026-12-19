@@ -1,0 +1,459 @@
+/* Аканэ · внутренняя страница и каталог. Ширину задаёт main, с учётом раскрытой навигации. */
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) {
+  --catalog-gap: clamp(20px, 2.2cqw, 42px);
+  --catalog-gutter: clamp(26px, 4.15cqw, 98px);
+  --catalog-top: clamp(28px, 5vh, 68px);
+  margin: 0;
+  padding: var(--catalog-top) var(--catalog-gutter) 56px;
+  max-width: none;
+  min-width: 0;
+}
+html[data-theme=akane] .main .page.narrow:not(:has(.wave-hero)) {
+  max-width: calc(890px + 2 * var(--catalog-gutter));
+  margin-inline: auto;
+}
+html[data-theme=akane] .main .page-title {
+  display: flex;
+  align-items: center;
+  gap: .34em;
+  font: 700 clamp(38px, 4.3cqw, 72px)/1.07 var(--font-display);
+  letter-spacing: -.05em;
+  text-transform: none;
+  margin: 0 0 var(--catalog-gap);
+  overflow-wrap: anywhere;
+}
+html[data-theme=akane] .main .page-title > svg { width:.72em; height:auto; color:var(--accent); stroke-width:2 }
+html[data-theme=akane] .main .page-title .lucide-heart { fill:currentColor }
+html[data-theme=akane] .main .tabs.big {
+  display: flex;
+  align-items: center;
+  gap: clamp(24px, 3cqw, 64px);
+  margin: 0 0 var(--catalog-gap);
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+html[data-theme=akane] .main .tabs.big .tab {
+  background: transparent;
+  white-space: nowrap;
+  color: var(--text-2);
+  flex: none;
+  height: clamp(46px, 3.8cqw, 58px);
+  padding: 0 0 .45em;
+  box-shadow: none;
+  border-radius: 0;
+  font-size: clamp(15px,1.19cqw,22px);
+  letter-spacing: -.03em;
+  font-weight: 500;
+  transition: color .16s;
+}
+html[data-theme=akane] .main .tabs.big .tab.active { box-shadow:inset 0 -3px var(--accent); color:var(--text); font-weight:650 }
+html[data-theme=akane] .main .tabs.big .tab:focus-visible { outline-offset:-2px }
+html[data-theme=akane] .main .tabs.big .tab:hover:not(.active) { color:var(--accent-deep) }
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .section { margin-top:0; padding-block:var(--catalog-gap) }
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .section-head { justify-content:space-between; flex-wrap:wrap; gap:10px }
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .section-head h2 { text-transform:none; white-space:normal; overflow-wrap:anywhere; line-height:1.13 }
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .section-head h2::before { content:none }
+html[data-theme=akane] .main .tabs.big + .section, html[data-theme=akane] .main .tabs.big + div > .section:first-child { border-top:0; padding-top:0 }
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .section-head .btn.ghost { font-weight:550; border:0; border-radius:4px; padding:0 6px; color:var(--text-2) }
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .section-head .btn.ghost:hover { color:var(--accent) }
+
+/* В заголовке обложка остаётся целой. Круг за ней повторяет солнце на главной. */
+html[data-theme=akane] .page-header:has(> .page-cover) {
+  --art-side: clamp(168px, min(22cqw, 27vh), 300px);
+  --sun-offset: calc(.34 * var(--art-side));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(var(--art-side) + var(--sun-offset));
+  grid-template-rows: minmax(0,1fr) repeat(4,auto) minmax(0,1fr);
+  align-items: center;
+  gap: 0 var(--catalog-gap);
+  margin: 0 0 var(--catalog-gap);
+}
+html[data-theme=akane] .page-header:has(> .page-cover)::before {
+  content: '';
+  grid-area: 1 / 2 / 7 / 3;
+  justify-self: end;
+  width: calc(.94 * var(--art-side));
+  aspect-ratio: 1;
+  background: var(--accent);
+  border-radius: 50%;
+}
+html[data-theme=akane] .page-header > .page-cover {
+  grid-area: 1 / 2 / 7 / 3;
+  justify-self: start;
+  position: relative;
+  width: var(--art-side);
+  height: var(--art-side);
+  overflow: hidden;
+  border-radius: 5px;
+  box-shadow: none;
+}
+html[data-theme=akane] .page-header > .page-cover.round, html[data-theme=akane] .main .cover.round { border-radius:50% }
+html[data-theme=akane] .page-header .page-cover.mix-cover .mix-art { width:100%; height:100% }
+html[data-theme=akane] .page-header .mix-cover .mix-seal { font-size:calc(var(--art-side) * .34) }
+html[data-theme=akane] .page-header:has(> .page-cover) > .page-header-text { display:contents }
+html[data-theme=akane] .page-header:has(> .page-cover) .kicker { grid-area:2/1 }
+html[data-theme=akane] .page-header:has(> .page-cover) .kicker, html[data-theme=akane] .main .best .kicker {
+  color: var(--text);
+  font-weight: 600;
+  font-size: clamp(11px, .94cqw, 16px);
+  text-transform: uppercase;
+  letter-spacing: .24em;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+html[data-theme=akane] .page-header:has(> .page-cover) h1 {
+  grid-area: 3 / 1;
+  text-transform: none;
+  font-size: clamp(36px, 5.2cqw, 96px);
+  font-weight: 700;
+  letter-spacing: -.05em;
+  line-height: 1.04;
+  margin: .16em 0 .18em -.045em;
+  padding-bottom: .045em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  -webkit-line-clamp: 2;
+}
+html[data-theme=akane] .page-header:has(> .page-cover) .page-meta {
+  grid-area: 4 / 1;
+  min-width: 0;
+  font-size: clamp(14px, 1.24cqw, 22px);
+  line-height: 1.42;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+html[data-theme=akane] .page-header .page-meta .desc { margin-top:.32em; max-width:65ch; font-size:.9em }
+html[data-theme=akane] .page-header .page-meta .link { font-weight:600; color:var(--text) }
+html[data-theme=akane] .page-header .page-meta .link:hover { color:var(--accent-deep) }
+html[data-theme=akane] .page-header:has(> .page-cover) .page-actions { grid-area:5/1; margin:clamp(16px,1.7cqw,28px) 0 0 }
+html[data-theme=akane] .main[data-view=playlist] .page-actions { grid-area:7/1/8/-1 }
+
+/* Панель действий. На узком месте сначала сокращаем подписи вспомогательных кнопок. */
+html[data-theme=akane] .main :is(.page-header:has(> .page-cover) .page-actions, .page > .lib-actions) {
+  --action: clamp(44px, 4cqw, 64px);
+  --tool: clamp(36px, 3.05cqw, 52px);
+  display: flex;
+  align-items: center;
+  gap: 6px clamp(4px, .54cqw, 12px);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+html[data-theme=akane] .main .page > .lib-actions { margin:0 0 18px }
+html[data-theme=akane] .main :is(.page-header:has(> .page-cover) .page-actions, .page > .lib-actions) :is(.btn,.icon-btn) {
+  width: var(--tool);
+  height: var(--tool);
+  font-size: 0;
+  gap: 0;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  flex: none;
+}
+html[data-theme=akane] .main :is(.page-header .page-actions,.page > .lib-actions) :is(.btn,.icon-btn) > svg:not(.dl-ring) {
+  width: clamp(18px, 1.44cqw, 24px);
+  height: auto;
+  stroke-width: 1.8;
+}
+html[data-theme=akane] .main :is(.page-header:has(> .page-cover) .page-actions, .page > .lib-actions) .btn.primary {
+  width: auto;
+  height: var(--action);
+  margin-right: clamp(6px, .65cqw, 16px);
+  gap: clamp(8px, .88cqw, 16px);
+  font-size: clamp(16px, 1.32cqw, 24px);
+  font-weight: 700;
+  letter-spacing: -.035em;
+  border-radius: 4px;
+}
+html[data-theme=akane] .main :is(.page-header .page-actions,.page > .lib-actions) .btn.primary > svg:not(.dl-ring) {
+  width: var(--action);
+  height: var(--action);
+  padding: calc(var(--action) * .29);
+  border-radius: 50%;
+  background: var(--accent);
+  color: white;
+  transition: transform .18s;
+}
+html[data-theme=akane] .main :is(.page-header .page-actions,.page > .lib-actions) .btn.primary > svg.lucide-play {
+  padding-inline: calc(var(--action) * .32) calc(var(--action) * .26);
+}
+html[data-theme=akane] .main :is(.page-header .page-actions,.page > .lib-actions) :is(.btn,.icon-btn).on { color:var(--accent) }
+html[data-theme=akane] .main :is(.page-header .page-actions,.page > .lib-actions) [data-testid=download-all][data-done] { opacity:1; color:var(--accent-deep) }
+html[data-theme=akane] .main .page > .lib-actions .muted { font-size:clamp(13px,1cqw,17px); margin-left:auto; font-variant-numeric:tabular-nums }
+html[data-theme=akane] .main .page > .lib-actions:has(.muted) [data-testid=list-search] { margin-left:0 }
+@media (hover:hover) {
+  html[data-theme=akane] .main :is(.page-header .page-actions,.page > .lib-actions) button:not(:disabled):hover { color:var(--accent-deep); background:var(--hover) }
+  html[data-theme=akane] .main :is(.page-header .page-actions,.page > .lib-actions) button.primary:hover { background:transparent }
+  html[data-theme=akane] .main :is(.page-header .page-actions,.page > .lib-actions) button.primary:hover svg { transform:scale(1.05) }
+}
+@container (min-width:1050px) {
+  html[data-theme=akane]:not(.ios) .main :is(.page-header:has(> .page-cover) .page-actions, .page > .lib-actions) .btn.glass-btn:not([data-testid=share]):not(:has(.lucide-upload)) {
+    font-size:clamp(13px,1cqw,18px);
+    gap:clamp(6px,.55cqw,11px);
+    width:auto;
+    padding-inline:clamp(6px,.7cqw,14px);
+    border-radius:5px;
+    font-weight:550;
+    letter-spacing:-.03em;
+  }
+}
+@container (max-width:1049px) {
+  html[data-theme=akane]:not(.ios) .main :is(.page-header:has(> .page-cover) .page-actions,.page > .lib-actions) .btn.glass-btn.busy {
+    font-size:12px; width:auto; padding-inline:6px; gap:4px;
+  }
+}
+
+/* Общий треклист. Высота всех строк, включая ещё не загруженные блоки, одинакова. */
+html[data-theme=akane] .main .page > .track-list { border-top:1px solid var(--line); padding-top:7px }
+html[data-theme=akane] .main .track-list { min-width:0; --track-height:clamp(58px,4.6cqw,76px) }
+html[data-theme=akane] .main .track-row {
+  display: grid;
+  grid-template-columns: 2.45em 40px minmax(0,1.38fr) minmax(0,1fr) 36px 5.4em 36px;
+  align-items: center;
+  gap: clamp(10px,1.14cqw,24px);
+  height: var(--track-height);
+  contain-intrinsic-size: auto var(--track-height);
+  padding: 0 clamp(4px,.75cqw,14px);
+  border-radius: 5px;
+  font-size: clamp(14px,1.07cqw,20px);
+}
+html[data-theme=akane] .main .no-album .track-row { grid-template-columns:2.45em 40px minmax(0,1fr) 36px 5.4em 36px }
+html[data-theme=akane] .main .track-row .tr-num { width:100%; height:38px; font-size:.9em; letter-spacing:0; color:var(--text-2) }
+html[data-theme=akane] .main .track-row .tr-play { border-radius:50%; color:var(--accent) }
+html[data-theme=akane] .main .track-row:focus-within .tr-play { opacity:1 }
+html[data-theme=akane] .main .track-row:focus-within :is(.eq,.tr-index) { opacity:0 }
+html[data-theme=akane] .main .track-row .tr-title { font-weight:600; line-height:1.35; letter-spacing:-.02em }
+html[data-theme=akane] .main .track-row .tr-version { font-weight:400 }
+html[data-theme=akane] .main .track-row :is(.tr-artists,.tr-album,.tr-dur) { color:var(--text-2); font-size:max(13px,.9em); line-height:1.37 }
+html[data-theme=akane] .main .track-row .tr-dur { display:flex; align-items:center; justify-content:flex-end; white-space:nowrap; letter-spacing:0 }
+html[data-theme=akane] .main .track-row .tr-saved { margin-right:6px; color:var(--text-2) }
+html[data-theme=akane] .main .track-row :is(.tr-more,.tr-like) { opacity:1; color:var(--text-2) }
+html[data-theme=akane] .main .track-row .tr-like.on, html[data-theme=akane] .main .track-row.active .tr-title { color:var(--accent-deep) }
+html[data-theme=akane] .main .track-row.active .tr-num { color:var(--accent-deep); font-weight:650 }
+html[data-theme=akane] .main .track-row.active { background:rgba(222,16,29,.046) }
+html[data-theme=akane] .main .track-row .cover { border-radius:3px }
+html[data-theme=akane] .main .track-row.unavailable { opacity:.48 }
+@media (hover:hover) {
+  html[data-theme=akane] .main .track-row:hover { background:var(--hover) }
+  html[data-theme=akane] .main .track-row .icon-btn:hover { color:var(--accent) }
+}
+/* Строка поиска и результат с обложкой */
+html[data-theme=akane] .main .search-box.glass, html[data-theme=akane] .main .list-search.glass, html[data-theme=akane] .main .best.glass, html[data-theme=akane] .main .shared-banner.glass {
+  border-radius:0; border:0; background:transparent; box-shadow:none; backdrop-filter:none;
+}
+html[data-theme=akane] .main :is(.search-box,.list-search).glass {
+  max-width:none;
+  padding:0;
+  gap:clamp(10px,1.4cqw,26px);
+  color:var(--text);
+  height:clamp(62px,5.6cqw,102px);
+  border-bottom:1px solid var(--line-strong);
+}
+html[data-theme=akane] .main .search-box > svg { width:clamp(25px,2.4cqw,44px); height:auto }
+html[data-theme=akane] .main :is(.search-box,.list-search).glass:focus-within { border-color:var(--accent) }
+html[data-theme=akane] .main :is(.search-box,.list-search).glass input {
+  min-width:0; width:0; flex:1; outline:none; color:var(--text);
+  font:550 clamp(21px,2.32cqw,42px)/1.15 var(--font); letter-spacing:-.036em;
+}
+html[data-theme=akane] .main :is(.search-box,.list-search) input::placeholder { color:var(--text-2); opacity:1; font-weight:400 }
+html[data-theme=akane] .main .search-box + .empty-hint { padding-top:24px; text-align:left; font-size:clamp(14px,1.1cqw,20px) }
+html[data-theme=akane] .main .list-search.glass { height:48px; gap:12px; margin:0 0 12px }
+html[data-theme=akane] .main .list-search.glass input { font:500 16px/1.3 var(--font); letter-spacing:-.02em }
+html[data-theme=akane] .main .list-search + .track-list { border:0; padding:0 }
+html[data-theme=akane] .main .best.glass {
+  display:flex;
+  align-items:center;
+  text-align:left;
+  justify-content:flex-start;
+  max-width:100%;
+  width:fit-content;
+  gap:clamp(20px,2.25cqw,44px);
+  margin:var(--catalog-gap) 0;
+  padding:0;
+  transform:none;
+}
+html[data-theme=akane] .main .best > .cover { max-width:min(16cqw,130px); max-height:min(16cqw,130px) }
+html[data-theme=akane] .main .best > div:last-child { overflow:hidden }
+html[data-theme=akane] .main .best .best-title {
+  color:var(--text); font-weight:700; font-size:clamp(26px,3.2cqw,54px); line-height:1.17;
+  letter-spacing:-.045em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+html[data-theme=akane] .main .best .muted { font-size:clamp(14px,1.18cqw,20px); overflow-wrap:anywhere }
+html[data-theme=akane] .main .best:hover .best-title { color:var(--accent) }
+html[data-theme=akane] .main .shared-banner.glass { max-width:none; padding:10px 0 15px; gap:5px }
+html[data-theme=akane] .main .shared-banner .shared-banner-title { color:var(--accent-deep) }
+html[data-theme=akane] .main .shared-banner:hover .shared-banner-title { text-decoration:underline; text-underline-offset:3px }
+html[data-theme=akane] .main .notice.glass {
+  position:static; transform:none; border-radius:0; color:var(--text);
+  padding:0; background:transparent; border:0; box-shadow:none; backdrop-filter:none;
+}
+
+/* Коллекция и история */
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) :is(.shelf,.grid) {
+  --tile-gap: clamp(16px,1.7cqw,32px);
+  margin:0;
+  gap:clamp(20px,1.9cqw,36px) var(--tile-gap);
+}
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(clamp(142px,13.2cqw,260px),1fr)); align-items:start }
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .shelf { grid-auto-columns:clamp(148px,15cqw,272px); padding:0 0 12px }
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .card { padding:0; border:0; border-radius:0; background:none }
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .card-cover { margin:0 0 12px; box-shadow:none; border-radius:4px }
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .card-cover .cover { box-shadow:none }
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .card-cover:has(.round) { border-radius:50% }
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .card-title { font-size:clamp(14px,1.14cqw,21px); margin:0; line-height:1.28; font-weight:600 }
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .card-sub { margin-top:4px; font-size:clamp(13px,.97cqw,18px) }
+html[data-theme=akane] .main .page:not(:has(.wave-hero)) .card-cover.liked-cover { background:var(--accent); color:white; border:0 }
+html[data-theme=akane] .main .history-context {
+  align-items:baseline; flex-wrap:wrap; gap:4px 8px; margin:0 0 8px;
+  font-size:clamp(14px,1.12cqw,20px); line-height:1.3; color:var(--text); overflow-wrap:anywhere;
+}
+html[data-theme=akane] .main .history-context .muted { font-size:.92em; font-weight:450 }
+html[data-theme=akane] .main .history-context svg { align-self:center; color:var(--accent-deep); width:1.15em; height:auto }
+html[data-theme=akane] .main .history-group:not(:last-child) { margin:0 0 var(--catalog-gap) }
+html[data-theme=akane] .main .history-group:last-child { margin-bottom:0 }
+html[data-theme=akane] .main .history-hint { margin:0 0 16px; max-width:72ch; font-size:clamp(13px,1cqw,18px) }
+html[data-theme=akane] .main .history-day { font-size:clamp(23px,2.25cqw,44px) }
+html[data-theme=akane] .main .empty-hint { color:var(--text-2); line-height:1.45 }
+html[data-theme=akane] .main .error-box { color:var(--text-2); overflow-wrap:anywhere }
+
+/* iPhone. Вкладки и кнопки доступны даже в минимальной ширине 320 px. */
+html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) {
+  --catalog-gap: 22px;
+  --catalog-top: calc(var(--safe-top,env(safe-area-inset-top,0px)) + 18px);
+  padding: var(--catalog-top) var(--ak-right, 18px) 25px var(--ak-left, 18px);
+}
+html[data-theme=akane].ios .main .page-title {
+  font-size:clamp(27px,8.35vw,37px);
+  font-weight:700;
+  letter-spacing:-.043em;
+  gap:10px;
+  margin-bottom:16px;
+}
+html[data-theme=akane].ios .main .tabs.big {
+  gap:clamp(10px,3vw,16px);
+  justify-content:flex-start;
+  align-items:stretch;
+  margin-bottom:20px;
+}
+html[data-theme=akane].ios .main .tabs.big:has([data-testid=tab-downloads]) { justify-content:space-between; gap:4px }
+html[data-theme=akane].ios .main .tabs.big .tab { font-size:clamp(12.5px,3.55vw,16px); height:44px; padding:0; letter-spacing:-.038em }
+html[data-theme=akane].ios .main .tabs.big:has([data-testid=tab-downloads]) .tab { font-size:clamp(11.5px,3.35vw,15px) }
+html[data-theme=akane].ios .main .tabs.big:not(:has([data-testid=tab-downloads])) { gap:24px }
+html[data-theme=akane].ios .main .tabs.big .tab.active { box-shadow:inset 0 -2px var(--accent) }
+html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .section { padding:18px 0 }
+html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .tabs.big + .section,
+html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .tabs.big + div > .section:first-child { padding-top:0 }
+html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .section-head { margin:0 0 12px }
+html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .section-head h2 { font-size:clamp(19px,5.3vw,24px); letter-spacing:-.04em }
+html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .section-head .btn.ghost { font-size:12px; padding:0; height:36px }
+html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 14px }
+html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .shelf { grid-auto-columns:39%; gap:14px; padding:0; scrollbar-width:none }
+html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .card-cover { margin-bottom:9px }
+html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .card-title { font-size:14px; letter-spacing:-.035em }
+html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .card-sub { margin-top:3px; font-size:12px }
+html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .card-play { display:none }
+html[data-theme=akane].ios .main .page-header:has(> .page-cover) {
+  --art-side: clamp(120px, min(44vw,22dvh), 206px);
+  --sun-offset: calc(.26 * var(--art-side));
+  grid-template-columns: minmax(0,1fr);
+  grid-template-rows: auto;
+  justify-items: center;
+  text-align: center;
+  margin-bottom: 12px;
+}
+html[data-theme=akane].ios .main .page-header:has(> .page-cover)::before {
+  grid-area:1/1; justify-self:center; margin-left:var(--sun-offset);
+}
+html[data-theme=akane].ios .main .page-header > .page-cover { grid-area:1/1; margin-right:var(--sun-offset); justify-self:center }
+html[data-theme=akane].ios .main .page-header:has(> .page-cover) .kicker { grid-area:2/1; margin:17px 0 0; font-size:10px; letter-spacing:.2em }
+html[data-theme=akane].ios .main .page-header:has(> .page-cover) h1 {
+  grid-area:3/1; font-size:clamp(24px,7vw,34px); line-height:1.09;
+  letter-spacing:-.042em; margin:6px 0; max-width:100%;
+}
+html[data-theme=akane].ios .main .page-header:has(> .page-cover) .page-meta { grid-area:4/1; font-size:13px }
+html[data-theme=akane].ios .main .page-header:has(> .page-cover) .desc { font-size:12px; line-height:1.35 }
+html[data-theme=akane].ios .main .page-header:has(> .page-cover) .page-actions { grid-area:5/1; margin:14px 0 0 }
+html[data-theme=akane].ios .main :is(.page-header:has(> .page-cover) .page-actions, .page > .lib-actions) {
+  --action:44px;
+  --tool:44px;
+  gap:4px;
+  width:100%;
+  justify-content:center;
+}
+html[data-theme=akane].ios .main .page > .lib-actions { justify-content:flex-start; margin:0 0 12px }
+html[data-theme=akane].ios .main :is(.page-header .page-actions,.page > .lib-actions) :is(.btn:not(.primary),.icon-btn) > svg:not(.dl-ring) { width:20px }
+html[data-theme=akane].ios .main :is(.page-header:has(> .page-cover) .page-actions, .page > .lib-actions) .btn.primary {
+  margin:0 auto 0 0; gap:8px; font-size:15px;
+}
+html[data-theme=akane].ios .main .page-header:has(> .page-cover) .page-actions:not(:has(button:nth-of-type(4))) .btn.primary { margin-right:8px }
+html[data-theme=akane].ios .main :is(.page-header:has(> .page-cover) .page-actions,.page > .lib-actions):has(button:nth-of-type(6)) .btn.primary {
+  width:var(--action); font-size:0; gap:0; margin:0;
+}
+html[data-theme=akane].ios .main .page-header:has(> .page-cover) .page-actions:has(button:nth-of-type(6)) { justify-content:space-between }
+html[data-theme=akane].ios .main .page > .lib-actions:has([data-testid=liked-more]) { justify-content:space-between }
+html[data-theme=akane].ios .main .page > .lib-actions:has([data-testid=liked-more]) .muted {
+  order:7; margin:3px 0 0; width:100%; text-align:center; font-size:12px;
+}
+html[data-theme=akane].ios .main .page > .lib-actions:not(:has([data-testid=liked-more])) .muted { font-size:clamp(11px,3.2vw,13px) }
+html[data-theme=akane].ios .main .page > .lib-actions [data-testid=list-search] { order:5; margin-left:0 }
+html[data-theme=akane].ios .main .page > .lib-actions [data-testid=liked-more] { order:6; margin-left:0 }
+html[data-theme=akane].ios .main .page-header .page-actions [data-testid=list-search] { order:8; margin-left:0 }
+html[data-theme=akane].ios .main .page-header [data-testid=playlist-more] { order:9; margin-left:0 }
+html[data-theme=akane].ios .main :is(.page-header .page-actions,.page > .lib-actions) .btn.dl-round { position:relative }
+html[data-theme=akane].ios .main .dl-round .dl-ring { position:absolute; inset:0; width:100%; height:100% }
+html[data-theme=akane].ios .main .track-list { --track-height:60px }
+html[data-theme=akane].ios .main .track-list .track-row {
+  grid-template-columns: 40px minmax(0,1fr) auto 40px;
+  padding:0;
+  gap:11px;
+  font-size:14px;
+}
+html[data-theme=akane].ios .main .track-row :is(.tr-album,.tr-num,.tr-like,.tr-time) { display:none }
+html[data-theme=akane].ios .main .track-row .tr-dur { display:flex; margin-right:-11px }
+html[data-theme=akane].ios .main .track-row .tr-saved { margin:0 }
+html[data-theme=akane].ios .main .track-row .tr-more, html[data-theme=akane].ios .main .track-row .drag-handle { width:44px; height:44px; color:var(--text) }
+html[data-theme=akane].ios .main .track-row .tr-more { transform:translateX(6px) }
+html[data-theme=akane].ios .main .track-row .tr-more svg { width:20px; height:auto }
+html[data-theme=akane].ios .main .track-row.active { background:transparent }
+html[data-theme=akane].ios .main .track-row .tr-artists { font-size:12px }
+html[data-theme=akane].ios .main .reorder-bar { top:var(--safe-top,0px); background:var(--paper); border-radius:0; border-bottom:1px solid var(--line); padding-inline:0 }
+html[data-theme=akane].ios .main .history-context { gap:5px; font-size:13px; font-weight:550; margin:14px 0 5px }
+html[data-theme=akane].ios .main .history-context .muted { font-size:12px }
+html[data-theme=akane].ios .main .history-hint { font-size:12px }
+html[data-theme=akane].ios .main .history-group:not(:last-child) { margin-bottom:20px }
+html[data-theme=akane].ios .main :is(.search-box,.list-search).glass { height:46px; gap:10px }
+html[data-theme=akane].ios .main .search-box.glass input, html[data-theme=akane].ios .main .list-search.glass input { font-size:16px; height:100%; letter-spacing:-.04em }
+html[data-theme=akane].ios .main .search-box.glass input::placeholder { font-size:clamp(12px,3.8vw,14px) }
+html[data-theme=akane].ios .main .search-box > svg { width:20px }
+html[data-theme=akane].ios .main .best.glass { gap:16px; margin:20px 0 }
+html[data-theme=akane].ios .main .best > .cover { max-width:86px; max-height:86px }
+html[data-theme=akane].ios .main .best .kicker { font-size:10px; letter-spacing:.15em }
+html[data-theme=akane].ios .main .best .best-title { font-size:23px }
+html[data-theme=akane].ios .main .best .muted { font-size:13px }
+@media (max-width:385px) {
+  html[data-theme=akane].ios .main .page-header:has(> .page-cover) .page-actions:has(button:nth-of-type(5)) { justify-content:space-between }
+  html[data-theme=akane].ios .main .page-header:has(> .page-cover) .page-actions:has(button:nth-of-type(5)) .btn.primary { width:var(--action); font-size:0; gap:0; margin:0 }
+  html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .section-head:has([aria-expanded]) h2 { font-size:17px }
+  html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .section-head:has([aria-expanded]) .btn { font-size:11px }
+}
+@media (max-width:345px) {
+  html[data-theme=akane].ios .main .page > .lib-actions:not(:has([data-testid=liked-more])) .btn.primary { font-size:0; gap:0; margin:0 }
+}
+@media (orientation:landscape) and (max-height:520px) {
+  html[data-theme=akane].ios .main .page-header:has(> .page-cover) {
+    --art-side: min(22vw,140px);
+    grid-template-columns: minmax(0,1fr) calc(var(--art-side) + var(--sun-offset));
+    text-align:left; justify-items:start; column-gap:12px;
+  }
+  html[data-theme=akane].ios .main .page-header:has(> .page-cover)::before, html[data-theme=akane].ios .main .page-header > .page-cover {
+    grid-area:1/2/6/3; margin:0; justify-self:start;
+  }
+  html[data-theme=akane].ios .main .page-header:has(> .page-cover)::before { justify-self:end }
+  html[data-theme=akane].ios .main .page-header:has(> .page-cover) .kicker { margin:0 }
+  html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .grid { grid-template-columns:repeat(4,minmax(0,1fr)) }
+}

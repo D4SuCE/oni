@@ -1,34 +1,44 @@
-// "Window transparency": how much of the Windows acrylic (the blurred desktop, like the
-// taskbar's glass) shows through the app's own background art. 0 = solid, 0.8 = mostly glass.
+// Only the background lets the Windows acrylic show through. Keep the original Oni
+// preference and give the light theme its own value, initially opaque.
 
 import { create } from 'zustand';
+import type { Theme } from './theme.ts';
 
-const KEY = 'ui.seeThrough';
+const keys = { oni: 'ui.seeThrough', akane: 'ui.seeThrough.akane' };
 export const MAX_SEE_THROUGH = 0.8;
 
-function initial() {
+function initial(theme: Theme) {
   try {
-    const v = Number(localStorage.getItem(KEY));
-    if (localStorage.getItem(KEY) !== null && Number.isFinite(v)) return Math.min(MAX_SEE_THROUGH, Math.max(0, v));
+    const raw = localStorage.getItem(keys[theme]);
+    if (raw !== null && Number.isFinite(Number(raw))) return Math.min(MAX_SEE_THROUGH, Math.max(0, Number(raw)));
   } catch {
     /* storage unavailable */
   }
-  return 0.3;
+  return theme === 'oni' ? 0.3 : 0;
 }
 
-export const useSeeThrough = create<{ value: number }>(() => ({ value: initial() }));
+const read = () => ({ oni: initial('oni'), akane: initial('akane') });
+export const useSeeThrough = create<Record<Theme, number>>(read);
 
-const apply = (v: number) => {
-  if (typeof document !== 'undefined') document.documentElement.style.setProperty('--see-through', String(v));
-};
-apply(useSeeThrough.getState().value);
+export function connectSeeThrough() {
+  const apply = ({ oni, akane }: Record<Theme, number>) => {
+    const style = document.documentElement.style;
+    style.setProperty('--see-through', String(oni));
+    style.setProperty('--akane-see-through', String(akane));
+    document.documentElement.classList.toggle('akane-glass', akane > 0);
+  };
+  apply(useSeeThrough.getState());
+  useSeeThrough.subscribe(apply);
+  window.addEventListener('storage', (event) => {
+    if (event.key === null || Object.values(keys).includes(event.key)) useSeeThrough.setState(read());
+  });
+}
 
-export function setSeeThrough(value: number) {
+export function setSeeThrough(theme: Theme, value: number) {
   const v = Math.min(MAX_SEE_THROUGH, Math.max(0, value));
-  useSeeThrough.setState({ value: v });
-  apply(v);
+  useSeeThrough.setState({ [theme]: v });
   try {
-    localStorage.setItem(KEY, String(v));
+    localStorage.setItem(keys[theme], String(v));
   } catch {
     /* storage unavailable */
   }

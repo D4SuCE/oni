@@ -1,0 +1,85 @@
+/* “For you” is a type-only shelf. No carousel controls over the illustration. */
+html[data-theme=akane] .section{padding:clamp(22px,2.4cqw,56px) 0;border-top:1px solid var(--line);min-width:0}
+html[data-theme=akane] .section-head{display:flex;align-items:center;gap:22px;margin-bottom:clamp(15px,1.3cqw,25px)}
+html[data-theme=akane] .section-head h2{margin:0;font-size:clamp(23px,2.08cqw,46px);font-weight:700;letter-spacing:-.05em;line-height:1.04}
+html[data-theme=akane] .shelf{display:grid;grid-auto-flow:column;grid-auto-columns:16%;align-items:start;gap:2%;overflow:auto hidden;scroll-snap-type:x mandatory;padding:4px 0 10px}
+html[data-theme=akane] .card{min-width:0;cursor:pointer;scroll-snap-align:start;text-align:left;color:inherit;transition:color .15s}
+html[data-theme=akane] .card:hover{color:var(--accent)}
+html[data-theme=akane] .card:focus-visible{outline-offset:-2px}
+html[data-theme=akane] .card-cover,html[data-theme=akane] .cover,html[data-theme=akane] .mix-art,html[data-theme=akane] .mix-collage{display:block;aspect-ratio:1;position:relative;overflow:hidden;border-radius:4px}
+html[data-theme=akane] .card-cover{margin-bottom:13px}
+html[data-theme=akane] .card-cover .cover,html[data-theme=akane] .mix-art,html[data-theme=akane] .mix-collage{width:100%;height:100%}
+html[data-theme=akane] .card-title,html[data-theme=akane] .card-sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-.03em}
+html[data-theme=akane] .card-title{font-size:clamp(14px,1.19cqw,23px);font-weight:650}
+html[data-theme=akane] .card-sub{font-size:clamp(12px,1cqw,19px);color:var(--text-2);margin-top:.45em}
+
+html[data-theme=akane] .card-play{position:absolute;width:42px;height:42px;border-radius:50%;background:#fff;color:#0d0d0d;right:12px;bottom:12px;
+  opacity:0;display:grid;place-items:center;transform:translateY(4px);transition:opacity .2s,transform .2s}
+html[data-theme=akane] .card-play:hover{background:var(--accent);color:white}
+html[data-theme=akane] .card:hover .card-play,html[data-theme=akane] .card-play:focus-visible{opacity:1;transform:none}
+html[data-theme=akane] .page .section:has([data-testid=for-you]){
+  height:var(--row);display:grid;align-items:center;grid-template-columns:17.2% minmax(0,1fr);padding:0
+}
+html[data-theme=akane] .section:has([data-testid=for-you]) .section-head{position:relative;margin:0;padding:0 12% 0 0;justify-content:space-between;gap:0}
+html[data-theme=akane] .section:has([data-testid=for-you]) h2{font-size:min(3.43cqw,5.9vh);line-height:.96;text-transform:uppercase;width:min-content;letter-spacing:-.055em;font-weight:700}
+html[data-theme=akane]:lang(en) .section:has([data-testid=for-you]) h2{font-size:min(2.84cqw,4.6vh);width:5.2em}
+html[data-theme=akane] .section .btn[data-testid=recs-refresh]{height:38px;min-width:30px;width:2.55cqw;border:0;padding:0;font-size:0;gap:0}
+html[data-theme=akane] .section [data-testid=recs-refresh] svg{width:clamp(15px,1.25cqw,24px);height:auto;color:var(--text-2)}
+html[data-theme=akane] .section [data-testid=recs-refresh]:hover svg{color:var(--accent)}
+html[data-theme=akane] [data-testid=for-you]{min-width:0}
+html[data-theme=akane] [data-testid=for-you] .shelf{grid-auto-columns:25%;align-items:center;gap:0;padding:0;scrollbar-width:none}
+html[data-theme=akane] [data-testid=for-you] .card{height:min(9.6vh,7cqw);min-height:54px;border-left:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;padding:0 1.03cqw 0 2.4cqw}
+html[data-theme=akane] [data-testid=for-you] .card-title{font-size:clamp(14px,1.5cqw,32px);font-weight:600;line-height:1.25;letter-spacing:-.04em}
+html[data-theme=akane] [data-testid=for-you] .card-sub{font-size:clamp(12px,1.17cqw,24px);line-height:1.32}
+html[data-theme=akane] [data-testid=for-you] .card{position:relative}
+html[data-theme=akane] [data-testid=for-you] .card-cover{display:contents}
+html[data-theme=akane] [data-testid=for-you] .mix-art{display:none}
+html[data-theme=akane] [data-testid=for-you] .card-play{width:clamp(24px,2.1cqw,42px);height:auto;aspect-ratio:1;left:.12cqw;right:auto;top:50%;
+  transform:translateY(-50%);background:var(--accent);color:white;pointer-events:none}
+html[data-theme=akane] [data-testid=for-you] .card-play svg{width:45%;height:auto}
+html[data-theme=akane] [data-testid=for-you] .card:is(:hover,:focus-within) .card-play{opacity:1;pointer-events:auto}
+html[data-theme=akane] [data-testid=for-you] .card:is(:hover,:focus-within){padding-left:max(2.6cqw,31px)}
+html[data-theme=akane] [data-testid=smart-playlists] .shelf{grid-auto-columns:23.5%}
+html[data-theme=akane] [data-testid=smart-playlists] .card{display:grid;grid-template-columns:31% 1fr;grid-template-rows:1fr 1fr;column-gap:5%;align-items:center}
+html[data-theme=akane] [data-testid=smart-playlists] .card-cover{grid-row:1/3;margin:0}
+html[data-theme=akane] [data-testid=smart-playlists] .card-title{align-self:end;font-size:clamp(14px,1.12cqw,22px);white-space:normal;line-height:1.15}
+html[data-theme=akane] [data-testid=smart-playlists] .card-sub{align-self:start}
+html[data-theme=akane] .mix-art,html[data-theme=akane] .liked-cover{background:#121212;color:white}
+html[data-theme=akane] .mix-collage{filter:grayscale(1);opacity:.28;position:absolute;inset:0}
+html[data-theme=akane] .mix-collage img{object-fit:cover}
+html[data-theme=akane] [data-testid=smart-playlists] .card:nth-child(odd) .mix-art,html[data-theme=akane] .liked-cover{background:var(--accent)}
+html[data-theme=akane] .mix-seal,html[data-theme=akane] .liked-cover{display:grid;place-items:center}
+html[data-theme=akane] .mix-seal{position:absolute;inset:0;font-family:var(--font-brush);font-size:clamp(23px,2.55cqw,60px)}
+html[data-theme=akane] .mix-art-title{display:none}
+@container(max-width:1100px){
+  html[data-theme=akane] [data-testid=for-you] .card{padding-left:1.25cqw;padding-right:.8cqw}
+  html[data-theme=akane] [data-testid=for-you] .card-title{font-size:clamp(13px,1.6cqw,18px)}
+  html[data-theme=akane] [data-testid=for-you] .card-sub{font-size:12px}
+  html[data-theme=akane] .shelf{grid-auto-columns:18%}
+  html[data-theme=akane] [data-testid=smart-playlists] .card-title{font-size:13px}
+  html[data-theme=akane] .section:has([data-testid=for-you]) .section-head{padding-right:7%}
+}
+@container(max-width:870px){
+  html[data-theme=akane] [data-testid=for-you] .card-sub{font-size:11px}
+  html[data-theme=akane] [data-testid=for-you] .card-title{font-size:12px}
+  html[data-theme=akane] .shelf{grid-auto-columns:22%}
+  html[data-theme=akane] [data-testid=smart-playlists] .shelf{grid-auto-columns:45%}
+}
+html[data-theme=akane] .menu.glass,html[data-theme=akane] .dialog.glass,html[data-theme=akane] .sound-panel.glass,html[data-theme=akane] .drawer.glass,html[data-theme=akane] .preset-list.glass{background:var(--panel);box-shadow:0 12px 48px #170e0e22;border:1px solid var(--line);border-radius:14px}
+html[data-theme=akane] .glass .segmented,html[data-theme=akane] .glass .preset-button{background:#eeedec}
+html[data-theme=akane] .glass .switch:not(:checked),html[data-theme=akane] .glass .menu-switch:not(.on){background:#b3b1b1}
+html[data-theme=akane] .glass .segmented button.active,html[data-theme=akane] .glass .chip.active{background:var(--accent);color:white;box-shadow:none}
+html[data-theme=akane] .glass .sound-quality:hover,html[data-theme=akane] .glass .preset-option:hover{background:var(--hover)}
+html[data-theme=akane] .glass .sound-quality.active,html[data-theme=akane] .glass .preset-option.active{color:var(--accent)}
+/* Keep the saved curve readable when the EQ is bypassed. Only the accent changes. */
+html[data-theme=akane] .sound-panel .eq-grid{--eq-rail:#8c8987;--eq-gain:var(--accent);opacity:1}
+html[data-theme=akane] .sound-panel .eq-grid.off{--eq-gain:#514e4c;opacity:1}
+html[data-theme=akane] .sound-panel .eq-grid :is(.eq-scale,.eq-label){font-size:11.5px;line-height:1.2;font-weight:550;letter-spacing:-.025em;color:#3e3a38;font-variant-numeric:tabular-nums}
+html[data-theme=akane] .sound-panel .eq-band{position:relative}
+html[data-theme=akane] .sound-panel .eq-band::before{content:'';position:absolute;inset:75px -1px auto;height:1px;background:#d9d6d4;pointer-events:none}
+html[data-theme=akane] .sound-panel .eq-grid .eq-slider::-webkit-slider-runnable-track{
+  background:linear-gradient(to right,var(--eq-rail) var(--from),var(--eq-gain) var(--from) var(--to),var(--eq-rail) var(--to))
+}
+html[data-theme=akane] .sound-panel .eq-grid .eq-slider::-webkit-slider-thumb{box-shadow:0 0 0 1.5px var(--panel);border:0;background:var(--eq-gain)}
+html[data-theme=akane] .glass .menu-item:hover,html[data-theme=akane] .glass .menu-item.active{background:var(--hover)}
+html[data-theme=akane] .dialog .btn.primary{background:var(--accent);box-shadow:none;color:white}

@@ -217,6 +217,14 @@ function login(lang, clientId = OAUTH_CLIENT_ID, save = saveToken) {
 
 // ---------------------------------------------------------------------- window
 
+// Native caption buttons are drawn on top of the page and do not inherit its CSS.
+const caption = (light) => ({ color: '#00000000', symbolColor: light ? '#0d0c0c' : '#e8e8f0', height: 44 });
+ipcMain.on('wave:shell:light-theme', (event, light) => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
+  nativeTheme.themeSource = light === true ? 'light' : 'dark';
+  mainWindow.setTitleBarOverlay(caption(light === true));
+});
+
 function createWindow() {
   nativeTheme.themeSource = 'dark';
   mainWindow = new BrowserWindow({
@@ -228,7 +236,7 @@ function createWindow() {
     backgroundColor: '#00000000',
     backgroundMaterial: 'acrylic',
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#00000000', symbolColor: '#e8e8f0', height: 44 },
+    titleBarOverlay: caption(false),
     icon: desktop.asset('icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

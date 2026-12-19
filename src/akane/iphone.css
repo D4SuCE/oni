@@ -1,0 +1,273 @@
+/* Аканэ · iPhone. The phone shell is independent of window width on desktop. */
+html[data-theme=akane].ios {
+  --ak-top:var(--safe-top,env(safe-area-inset-top,0px));
+  --ak-bottom:var(--safe-bottom,env(safe-area-inset-bottom,0px));
+  --ak-inset:clamp(16px,5vw,25px);
+  --ak-left:max(var(--ak-inset),env(safe-area-inset-left,0px));
+  --ak-right:max(var(--ak-inset),env(safe-area-inset-right,0px));
+  --ak-tabs:clamp(48px,6.6dvh,56px);
+  --ak-bar:clamp(62px,8.35dvh,72px);
+  -webkit-text-size-adjust:100%;
+}
+html[data-theme=akane].ios .app-root .shell {
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr) var(--ak-bar) calc(var(--ak-tabs) + var(--ak-bottom));
+  background:var(--paper);
+}
+/* Keep the status bar clear while the page underneath scrolls. */
+html[data-theme=akane].ios .shell::before {
+  content:'';position:fixed;inset:0 0 auto;z-index:4;
+  height:var(--ak-top);background:var(--paper);pointer-events:none;
+}
+html[data-theme=akane].ios .shell .main {
+  grid-row:1;min-height:0;overscroll-behavior-y:contain;overflow-x:hidden;
+  scrollbar-width:none;scroll-padding-top:var(--ak-top);
+}
+html[data-theme=akane].ios .shell .offline-banner {top:var(--ak-top);margin-top:calc(var(--ak-top) + 6px)}
+html[data-theme=akane].ios .shell .main-drag,html[data-theme=akane].ios .main::-webkit-scrollbar {display:none}
+html[data-theme=akane].ios .sidebar {
+  display:block;grid-row:3;grid-column:1;
+  padding:0 var(--ak-right) var(--ak-bottom) var(--ak-left);
+  border:0;border-top:1px solid var(--line);background:var(--paper);backdrop-filter:none;
+}
+html[data-theme=akane].ios .shell .sidebar > :not(.nav),html[data-theme=akane].ios .sidebar .nav-label,html[data-theme=akane].ios .sidebar .nav [data-testid=nav-search],html[data-theme=akane].ios .sidebar .nav-item::before {display:none}
+html[data-theme=akane].ios .sidebar .nav {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:100%;gap:0}
+html[data-theme=akane].ios .nav [data-testid=nav-history] {order:1}
+html[data-theme=akane].ios .nav [data-testid=nav-liked] {order:2}
+html[data-theme=akane].ios .sidebar .nav-item {
+  display:grid;place-items:center;gap:0;margin:0;padding:0;
+  width:100%;height:100%;color:var(--text);background:none;
+}
+html[data-theme=akane].ios .sidebar .nav-item.active {color:var(--accent)}
+html[data-theme=akane].ios .sidebar .nav-item:active {background:var(--hover)}
+html[data-theme=akane].ios .nav .nav-item svg {width:24px;height:24px;stroke-width:1.75;color:inherit}
+html[data-theme=akane].ios .nav [data-testid=nav-liked].active svg {fill:currentColor}
+
+/* Preserve the swipable neighbouring cards. Only the live card belongs to the grid. */
+html[data-theme=akane].ios .shell .playerbar {
+  --tool:clamp(36px,10.6vw,44px);
+  grid-row:2;grid-template-columns:minmax(0,1fr) auto;gap:0;
+  margin:0;padding:0 max(6px,calc(var(--ak-right) - 10px)) 0 var(--ak-left);
+  border:0;border-top:1px solid var(--line);border-radius:0;
+  background:var(--paper);overflow:hidden;touch-action:pan-y;
+}
+html[data-theme=akane].ios .shell .playerbar.pb-peer {position:fixed;display:flex;visibility:hidden;pointer-events:none;z-index:5}
+html[data-theme=akane].ios .playerbar::before,html[data-theme=akane].ios .shell .playerbar :is(.pb-right,.pb-more,.seek),html[data-theme=akane].ios .playerbar .transport>:is(:first-child,:last-child) {display:none}
+html[data-theme=akane].ios .playerbar .pb-left {gap:0}
+html[data-theme=akane].ios .playerbar .pb-cover {margin-right:10px}
+html[data-theme=akane].ios .playerbar .pb-cover .cover {max-height:44px;max-width:44px;border-radius:5px}
+html[data-theme=akane].ios .playerbar .pb-meta {flex:1;margin:0}
+html[data-theme=akane].ios .playerbar .pb-title {font-size:14px;letter-spacing:-.03em}
+html[data-theme=akane].ios .playerbar .pb-artists {margin-top:2px;font-size:12px}
+html[data-theme=akane].ios .playerbar .playing-on {margin-top:0;font-size:10px;line-height:12px}
+html[data-theme=akane].ios .playerbar .transport {gap:0}
+html[data-theme=akane].ios .playerbar .transport .icon-btn:nth-child(2) {display:inline-grid}
+html[data-theme=akane].ios .playerbar .icon-btn {width:var(--tool);height:44px}
+html[data-theme=akane].ios .playerbar .icon-btn svg {width:18px;height:18px}
+html[data-theme=akane].ios .playerbar .pb-left .icon-btn[data-testid=like] svg {width:21px;height:21px}
+html[data-theme=akane].ios .playerbar .play-btn {width:var(--tool);height:var(--tool)}
+html[data-theme=akane].ios .playerbar .play-btn svg {width:19px;height:19px}
+html[data-theme=akane].ios .playerbar .pb-cover:hover,html[data-theme=akane].ios .playerbar .play-btn:hover {transform:none}
+
+/* Give the cover art its own height. A long song title never moves the play buttons. */
+html[data-theme=akane].ios .main .page:has(.wave-hero) {padding:var(--ak-top) 0 20px;margin:0;max-width:none}
+html[data-theme=akane].ios .offline-banner+.view-enter .page:has(.wave-hero) {padding-top:0}
+html[data-theme=akane].ios .home-top {
+  display:flex;align-items:center;position:relative;inset:auto;gap:0;
+  max-width:none;min-height:clamp(50px,7dvh,62px);margin:0;
+  padding:0 max(6px,calc(var(--ak-right) - 10px)) 0 var(--ak-left);
+  border-bottom:1px solid var(--line);pointer-events:auto;
+}
+html[data-theme=akane].ios .home-top .greeting {
+  min-width:0;flex:1;margin:0;font-size:clamp(16px,4.6vw,21px);line-height:1.2;color:var(--text);
+  font-weight:550;letter-spacing:-.045em;text-transform:none;
+}
+html[data-theme=akane].ios .home-top .icon-btn {position:relative;width:44px;height:44px}
+html[data-theme=akane].ios .home-top .icon-btn svg {width:23px;height:23px;stroke-width:1.8}
+html[data-theme=akane].ios .home-top .nav-dot {left:auto;top:7px;right:6px}
+html[data-theme=akane].ios .wave-hero {
+  --art-width:min(72vw,435px);
+  --art-height:calc(var(--art-width)*.68092);
+  --controls-height:clamp(72px,20vw,92px);
+  height:calc(var(--art-height) + var(--controls-height));min-height:0;
+  background:var(--paper);margin:0;border:0;border-radius:0;overflow:hidden;
+}
+html[data-theme=akane].ios .wave-hero:has(.wave-stats) {height:calc(var(--art-height) + var(--controls-height) + 16px)}
+html[data-theme=akane].ios .wave-hero::after {display:none}
+html[data-theme=akane].ios .wave-hero .wave-scene {
+  inset:0 env(safe-area-inset-right,0px) auto auto;height:var(--art-height);width:var(--art-width);
+  -webkit-mask-image:linear-gradient(98deg,transparent 16%,black 31%);
+  mask-image:linear-gradient(98deg,transparent 16%,black 31%);
+}
+html[data-theme=akane].ios .wave-hero .wave-content {
+  inset:0 0 auto;height:var(--art-height);padding:0 0 0 var(--ak-left);
+  display:flex;flex-direction:column;justify-content:center;align-items:flex-start;
+}
+html[data-theme=akane].ios .wave-hero .wave-content .kicker {
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+  margin:0 0 3.5vw;max-width:33vw;color:var(--text);
+  font-size:clamp(9px,2.52vw,12px);letter-spacing:.15em;
+  white-space:normal;text-wrap:pretty;overflow-wrap:anywhere;line-height:1.46;
+}
+html[data-theme=akane].ios .wave-hero .wave-content h1:not(.wave-track) {
+  margin:0 0 0 -.045em;font-size:min(13.15vw,78px);line-height:.873;letter-spacing:-.035em;
+}
+html[data-theme=akane].ios .wave-hero .wave-content h1.wave-track {
+  margin:0;width:40vw;font-size:min(6.6vw,37px);line-height:1.04;letter-spacing:-.04em;
+}
+html[data-theme=akane].ios .wave-hero .wave-content:has(.wave-track) .kicker {margin-bottom:2.2vw;letter-spacing:.1em}
+html[data-theme=akane].ios .wave-hero .wave-content .wave-desc {
+  width:40vw;margin-top:2.1vw;font-size:clamp(12px,3.3vw,16px);
+  letter-spacing:-.025em;text-transform:none;
+}
+html[data-theme=akane].ios .wave-hero .wave-desc.tagline {display:none}
+html[data-theme=akane].ios .wave-hero .wave-actions {
+  --disc:clamp(46px,13.2vw,60px);
+  top:100%;bottom:auto;left:var(--ak-left);right:var(--ak-right);height:var(--controls-height);
+  margin:0;gap:0;flex-wrap:nowrap;
+}
+html[data-theme=akane].ios .wave-actions .btn.big.primary {
+  margin:0 auto 0 0;gap:clamp(9px,3vw,14px);padding:0;
+  font-size:clamp(16px,4.65vw,22px);font-weight:700;letter-spacing:-.045em;
+}
+html[data-theme=akane].ios .wave-actions .btn.big.glass-btn {
+  width:clamp(48px,16vw,76px);margin:0;padding:0;gap:0;font-size:0;
+}
+html[data-theme=akane].ios .wave-actions .btn.big.glass-btn svg {width:23px;height:23px;stroke-width:1.8}
+html[data-theme=akane].ios .wave-actions .btn.big.glass-btn:before {height:52%}
+html[data-theme=akane].ios .wave-actions .own-wave .btn-label {display:none}
+html[data-theme=akane].ios .wave-actions .btn.primary:hover svg {transform:none}
+html[data-theme=akane].ios .wave-footer {margin:0;top:calc(100% + var(--controls-height) - 7px);bottom:auto;left:var(--ak-left)}
+html[data-theme=akane].ios .wave-footer .wave-stats {font-size:11px;color:var(--text-2)}
+
+/* Keep the title, then let the next recommendation peek into view at the edge. */
+html[data-theme=akane].ios .page:has(.wave-hero) .section {
+  display:block;margin:0 0 0 var(--ak-left);
+  padding:20px var(--ak-right) 20px 0;height:auto;border-top:1px solid var(--line);
+}
+html[data-theme=akane].ios .page:has(.wave-hero) .section-head {
+  display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;
+  margin:0 0 15px;padding:0;gap:4px 8px;
+}
+html[data-theme=akane].ios .main .page:has(.wave-hero) .section-head h2 {
+  margin:0;width:auto;font-size:clamp(20px,5.6vw,25px);
+  line-height:1.13;font-weight:700;letter-spacing:-.05em;white-space:normal;text-transform:none;
+}
+html[data-theme=akane].ios .page:has(.wave-hero) .section-head h2::before {display:none}
+html[data-theme=akane].ios .page:has(.wave-hero) .section-head > .muted {flex-basis:100%;font-size:12px}
+html[data-theme=akane].ios .main .page:has(.wave-hero) .shelf {
+  grid-auto-columns:41%;gap:13px;
+  margin:0 calc(-1*var(--ak-right)) 0 0;padding:0 var(--ak-right) 0 0;
+  scrollbar-width:none;overscroll-behavior-x:contain;
+}
+html[data-theme=akane].ios .page:has(.wave-hero) .shelf::-webkit-scrollbar {display:none}
+html[data-theme=akane].ios .page:has(.wave-hero) .shelf .card {padding:0;border-radius:0;background:none;color:var(--text)}
+html[data-theme=akane].ios .page:has(.wave-hero) .shelf .card-play {display:none}
+html[data-theme=akane].ios .page:has(.wave-hero) .shelf .card-cover {margin:0 0 9px;border-radius:6px}
+html[data-theme=akane].ios .page:has(.wave-hero) .card-cover :is(.cover,.mix-art) {border-radius:6px;box-shadow:none}
+html[data-theme=akane].ios .page:has(.wave-hero) .card-title {margin:0;font-size:14px;letter-spacing:-.032em;line-height:1.25}
+html[data-theme=akane].ios .page:has(.wave-hero) .card-sub {margin:4px 0 0;color:var(--text-2);line-height:1.32;font-size:12px}
+html[data-theme=akane].ios .page:has(.wave-hero) .section:has([data-testid=for-you]) {padding-top:12px}
+html[data-theme=akane].ios .page:has(.wave-hero) .section:has([data-testid=for-you]) .section-head {margin:0 -10px 6px 0}
+html[data-theme=akane].ios .page:has(.wave-hero) .section:has([data-testid=for-you]) h2 {
+  text-transform:uppercase;letter-spacing:-.045em;font-size:clamp(22px,6.2vw,28px);
+}
+html[data-theme=akane].ios .section .btn[data-testid=recs-refresh] {width:44px;height:44px}
+html[data-theme=akane].ios .section .btn[data-testid=recs-refresh] svg {width:18px;height:18px}
+html[data-theme=akane].ios .main .page [data-testid=for-you] .shelf {
+  grid-auto-columns:50%;gap:0;padding-right:10%;
+  -webkit-mask-image:linear-gradient(to left,transparent,#000 9%);
+  mask-image:linear-gradient(to left,transparent,#000 9%);
+}
+html[data-theme=akane].ios .page [data-testid=for-you] .shelf .card {
+  height:auto;min-height:48px;align-self:stretch;
+  border:0;border-right:1px solid var(--line);
+  padding:3px 9px;scroll-margin-left:9px;
+}
+html[data-theme=akane].ios .page [data-testid=for-you] .shelf .card:first-child {padding-left:0}
+html[data-theme=akane].ios .page [data-testid=for-you] .shelf .card:last-child {border:0}
+html[data-theme=akane].ios .page [data-testid=for-you] .shelf .card-cover {display:none}
+html[data-theme=akane].ios .main .page [data-testid=for-you] .card-title {font-size:clamp(14px,3.8vw,17px)}
+html[data-theme=akane].ios .main .page [data-testid=smart-playlists] .shelf {grid-auto-columns:73%;gap:14px}
+html[data-theme=akane].ios .main .page [data-testid=smart-playlists] .card {
+  column-gap:12px;grid-template-columns:clamp(56px,16vw,80px) minmax(0,1fr);grid-template-rows:auto auto;
+}
+html[data-theme=akane].ios .main .page [data-testid=smart-playlists] .card-cover {margin:0}
+html[data-theme=akane].ios .main .page [data-testid=smart-playlists] .mix-seal {
+  inset:0;font-size:clamp(20px,5.7vw,28px);writing-mode:horizontal-tb;text-shadow:none;
+}
+html[data-theme=akane].ios .main .page [data-testid=smart-playlists] .mix-art::after {display:none}
+html[data-theme=akane].ios .main .page [data-testid=smart-playlists] .card-title {font-size:15px;white-space:normal}
+
+/* The menus and both tuning sheets share the same inset and leave the home indicator free. */
+html[data-theme=akane].ios .menu.glass {
+  left:max(8px,env(safe-area-inset-left,0px)) !important;
+  right:max(8px,env(safe-area-inset-right,0px));top:auto !important;
+  bottom:calc(8px + var(--ak-bottom));min-width:0;max-width:none;width:auto;
+  max-height:min(75dvh,calc(100% - var(--ak-top) - var(--ak-bottom) - 24px));
+  overflow-y:auto;overscroll-behavior:contain;border-radius:18px;
+}
+html[data-theme=akane].ios .menu .menu-item {min-height:46px;height:auto;padding-block:9px;font-size:15px;letter-spacing:-.02em}
+html[data-theme=akane].ios .menu .menu-item.danger {color:var(--accent-deep)}
+html[data-theme=akane].ios .menu .menu-label {white-space:normal;overflow-wrap:anywhere;line-height:1.27}
+html[data-theme=akane].ios .menu .menu-icon {flex:none}
+html[data-theme=akane].ios .menu .menu-icon:empty {display:none}
+html[data-theme=akane].ios .hold-hint,html[data-theme=akane].ios .toast.glass {
+  background:#161515;color:white;box-shadow:0 4px 18px #24100e1a;border:0;
+}
+html[data-theme=akane].ios .toast.glass {top:calc(var(--ak-top) + 10px);width:max-content;max-width:calc(100% - 32px);line-height:1.35}
+html[data-theme=akane].ios .toast .toast-action {color:#ff979a}
+html[data-theme=akane].ios .dialog:not(.track-sheet) {max-height:calc(100dvh - var(--ak-top) - var(--ak-bottom) - 28px);overflow:auto}
+html[data-theme=akane].ios .dialog:not(.track-sheet) .input {font-size:16px}
+html[data-theme=akane].ios .dialog:not(.track-sheet) .dialog-actions {flex-wrap:wrap}
+html[data-theme=akane].ios .dialog:not(.track-sheet) .dialog-actions .btn {min-height:44px}
+html[data-theme=akane].ios .sound-backdrop {z-index:70;background:#11060544}
+html[data-theme=akane].ios .drawer-backdrop {background:#11060544}
+html[data-theme=akane].ios .drawer.glass,html[data-theme=akane].ios .sound-panel.glass {
+  left:0;right:0;bottom:0;top:auto;width:auto;
+  max-height:calc(100% - var(--ak-top) - 18px);
+  padding:0 var(--ak-right) calc(var(--ak-bottom) + 18px) var(--ak-left);
+  border:0;border-radius:24px 24px 0 0;overscroll-behavior:contain;
+  animation:ak-sheet-up .24s cubic-bezier(.15,.83,.34,1);
+}
+@keyframes ak-sheet-up {from{transform:translateY(12%);opacity:.2}}
+html[data-theme=akane].ios .drawer-grip-zone {
+  position:sticky;top:0;z-index:4;padding:9px 0 4px;touch-action:none;
+  background:var(--panel);border-bottom:1px solid var(--line);margin-bottom:4px;
+}
+html[data-theme=akane].ios .drawer-grip {display:block;width:40px;height:4px;margin:0 auto 6px;border-radius:3px;background:var(--line-strong)}
+html[data-theme=akane].ios .drawer-head,html[data-theme=akane].ios .sound-head {margin:0 -10px 0 0}
+html[data-theme=akane].ios .drawer .drawer-head h2,html[data-theme=akane].ios .sound-head h3 {
+  font-size:clamp(19px,5.45vw,23px);line-height:1.15;letter-spacing:-.04em;font-weight:700;text-transform:none;
+}
+html[data-theme=akane].ios .drawer-grip-zone .icon-btn {width:44px;height:44px}
+html[data-theme=akane].ios .drawer .drawer-group:nth-child(2) {border-top:none;padding-top:0;margin-top:16px}
+html[data-theme=akane].ios .drawer .drawer-group h3 {font-size:17px}
+html[data-theme=akane].ios .drawer .field-label {font-size:13px;font-weight:550;margin-top:16px}
+html[data-theme=akane].ios .drawer .chip {height:40px;padding-inline:12px;border-radius:10px;font-weight:550}
+html[data-theme=akane].ios .drawer .segmented,html[data-theme=akane].ios .sound-panel .segmented {display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+html[data-theme=akane].ios .drawer .segmented button,html[data-theme=akane].ios .sound-panel .segmented button {height:auto;min-height:40px;padding:3px;white-space:normal;overflow-wrap:anywhere}
+html[data-theme=akane].ios .drawer .segmented button {grid-column:span 3;font-size:13px}
+html[data-theme=akane].ios .drawer .segmented:has(> :last-child:nth-child(5)) button:nth-child(-n+3),
+html[data-theme=akane].ios .drawer .segmented:has(> :last-child:nth-child(3)) button {grid-column:span 2}
+html[data-theme=akane].ios .drawer .slider-row .range {height:32px;touch-action:none}
+html[data-theme=akane].ios .drawer .slider-value {max-width:42%;min-width:70px}
+html[data-theme=akane].ios .drawer .history-row .btn {flex:none;padding-inline:8px;min-height:40px}
+html[data-theme=akane].ios .sound-panel .sound-quality {padding:12px 0}
+html[data-theme=akane].ios .sound-panel .sound-quality-name {font-size:15px}
+html[data-theme=akane].ios .sound-panel .sound-eq-toggle {padding-inline:0}
+html[data-theme=akane].ios .sound-panel .eq-grid {gap:0;margin-inline:-4px}
+html[data-theme=akane].ios .sound-panel .eq-slider {touch-action:none}
+html[data-theme=akane].ios .sound-panel .eq-label {white-space:nowrap;font-size:10px;letter-spacing:-.045em}
+html[data-theme=akane].ios .sound-panel .eq-band:nth-child(2) .eq-label {align-self:flex-end}
+html[data-theme=akane].ios .sound-panel .eq-divider {margin-inline:3px}
+html[data-theme=akane].ios .sound-panel .preset-picker {margin-top:12px}
+html[data-theme=akane].ios .sound-panel .preset-option {min-height:44px}
+@media (max-width:359px) {
+  html[data-theme=akane].ios .sound-panel .segmented button {font-size:11.5px}
+  html[data-theme=akane].ios .drawer .segmented button {font-size:12px}
+  html[data-theme=akane].ios .sound-panel .eq-scale,html[data-theme=akane].ios .sound-panel .eq-label {font-size:9px}
+  html[data-theme=akane].ios .playerbar .pb-cover {margin-right:7px}
+  html[data-theme=akane].ios .playerbar .pb-cover .cover {max-height:38px;max-width:38px}
+  html[data-theme=akane].ios .playerbar .pb-title {font-size:13px}
+}

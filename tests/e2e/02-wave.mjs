@@ -11,6 +11,25 @@ await step('wave plays real audio', async () => {
   await shot('02-wave-playing');
 });
 
+await step('Akane theme: switching both ways keeps the same track playing', async () => {
+  if (!(await player()).playing) await page.getByTestId('wave-play').click(); // running just this step
+  await waitPlaying();
+  await page.getByTestId('nav-settings').click();
+  const before = await player();
+  try {
+    await page.getByTestId('theme-akane').click();
+    await page.locator('html[data-theme="akane"] [data-testid="theme-oni"]').waitFor({ timeout: 5000 });
+    await waitPlaying(before.time, 5000);
+  } finally {
+    await page.getByTestId('theme-oni').click();
+    await page.getByTestId('nav-home').click();
+  }
+  const after = await player();
+  if (!after.playing || before.index !== after.index || before.title !== after.title || after.time <= before.time) {
+    throw new Error(`playback changed: ${JSON.stringify({ before, after })}`);
+  }
+});
+
 await step('next track in wave', async () => {
   const before = await player();
   await page.click('[data-testid="next"]');

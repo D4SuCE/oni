@@ -1,0 +1,59 @@
+html[data-theme=akane] .backdrop,html[data-theme=akane] .wave-hero::after,html[data-theme=akane] .wave-hero::before,html[data-theme=akane] .playerbar::before,html[data-theme=akane] .section-head h2::before,html[data-theme=akane] .nav-item.active::before{display:none}
+html[data-theme=akane] .app-root{background:var(--paper);height:100%;isolation:isolate}
+/* Use a single layer over Windows acrylic. Menus and dialogs remain solid. */
+html.acrylic[data-theme=akane] {
+  background: transparent;
+  --window-paper: rgb(from var(--paper) r g b / calc(1 - var(--akane-see-through, 0)));
+  --contrast-boost: min(80%, var(--akane-see-through, 0) * 150%);
+  --text-2: color-mix(in srgb, #5d5b5a, black var(--contrast-boost));
+  --text-3: color-mix(in srgb, #666260, black var(--contrast-boost));
+  --line: color-mix(in srgb, #d5d3d1, black calc(var(--akane-see-through, 0) * 85%));
+  --gold: color-mix(in srgb, #bd0a15, black calc(var(--akane-see-through, 0) * 75%));
+}
+html.acrylic[data-theme=akane] .app-root { background:var(--window-paper) }
+html.acrylic.akane-glass[data-theme=akane] .wave-hero,
+html.acrylic[data-theme=akane] .shell .playerbar { background:transparent }
+html.acrylic.akane-glass[data-theme=akane] .wave-scene {
+  filter: contrast(1.045) saturate(.86) url(#akane-ink);
+}
+html[data-theme=akane] .section{margin-top:0}
+html[data-theme=akane] .shelf{margin:0}
+html[data-theme=akane]:not(.ios) .sidebar .logo-mark{width:auto;height:auto;box-shadow:none;background:none;display:flex}
+html[data-theme=akane]:not(.ios) .sidebar .logo-mark:before{display:block}
+html[data-theme=akane] .main[data-view=home] .page{max-width:none;padding-top:0;padding-inline:0}
+html[data-theme=akane]:not(.ios) .wave-hero .wave-desc{text-transform:none;font-weight:400}
+html[data-theme=akane] .wave-hero .wave-content h1,html[data-theme=akane] .wave-hero .wave-content .kicker{color:var(--text);text-shadow:none}
+html[data-theme=akane] .wave-scene{opacity:1}
+html[data-theme=akane] .cover:not(:has(img)){background:var(--hover);display:grid;place-items:center}
+html[data-theme=akane] .cover.round{border-radius:50%}
+html[data-theme=akane] .mix-art .mix-collage,html[data-theme=akane] .mix-art:not(.branded){background-color:#161514}
+html[data-theme=akane] .mix-art{background-color:#141313;isolation:isolate}
+html[data-theme=akane] .mix-art.branded{background:#e31221}
+html[data-theme=akane] .mix-art .mix-collage{display:grid;position:absolute;inset:0;filter:grayscale(1);opacity:.69}
+html[data-theme=akane] .mix-art::after,html[data-theme=akane] .mix-art::before,html[data-theme=akane] .mix-art-title{display:none}
+html[data-theme=akane] .mix-art .mix-seal{position:absolute;inset:0;display:grid;place-items:center;writing-mode:horizontal-tb;text-shadow:none;color:white;letter-spacing:0;line-height:1}
+html[data-theme=akane] .mix-art.big .mix-seal{font-size:clamp(35px,6.7cqw,128px)}
+html[data-theme=akane] [data-testid=smart-playlists] .card:nth-child(odd) .mix-art{background-color:var(--accent)}
+html[data-theme=akane] [data-testid=smart-playlists] .mix-collage{opacity:.34}
+html[data-theme=akane] .liked-cover{background:var(--accent);color:white}
+html[data-theme=akane] .btn:not(.primary,.glass-btn,.ghost,.danger){background:var(--hover)}
+html[data-theme=akane] .btn:not(.primary):hover{color:var(--accent)}
+html[data-theme=akane] .btn.primary:not(.wave-actions *){color:white;background:var(--accent);box-shadow:none}
+html[data-theme=akane] .btn.glass-btn:not(.wave-actions *){background:transparent;backdrop-filter:none;border-color:var(--line)}
+html[data-theme=akane] .link:hover{color:var(--accent)}
+html[data-theme=akane] .input{background:#fff;border-color:var(--line)}
+html[data-theme=akane] .input:focus{border-color:var(--accent);box-shadow:none}
+html[data-theme=akane] .toast{position:fixed;z-index:190;left:50%;transform:translateX(-50%);background:#161515;color:white;
+  padding:12px 18px;border:0;border-radius:8px;top:calc(16px + var(--safe-top,env(safe-area-inset-top,0px)));width:max-content;max-width:90%;font-weight:500;box-shadow:0 6px 24px #15121112}
+html[data-theme=akane] .toast-action{color:#ff9797}
+html[data-theme=akane] .dialog-backdrop,html[data-theme=akane] .drawer-backdrop{background:#180e0c47;backdrop-filter:blur(4px)}
+html[data-theme=akane] .menu-item.danger{color:#bd0a15}
+html[data-theme=akane] .menu-label,html[data-theme=akane] .menu-icon{color:inherit}
+html[data-theme=akane] .menu.glass{border-radius:12px}
+html[data-theme=akane] .dialog.glass{padding:24px}
+html[data-theme=akane] .dialog h3{letter-spacing:-.03em}
+html[data-theme=akane] .offline-banner{color:var(--accent-deep);background:#ffefec;border:0}
+html[data-theme=akane]:not(.ios) .playerbar .pb-left,html[data-theme=akane] .playerbar .pb-right{gap:0}
+html[data-theme=akane] .wave-actions .btn.primary{background:none;color:var(--text);box-shadow:none}
+html[data-theme=akane] .wave-actions .btn.primary:hover{color:var(--accent)}
+html[data-theme=akane] .cover-icon{color:var(--text-2)}

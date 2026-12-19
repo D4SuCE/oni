@@ -155,7 +155,7 @@ function Main() {
       break;
   }
   return (
-    <main className="main" ref={ref}>
+    <main className="main" data-view={route.name} ref={ref}>
       <div className="main-drag drag" />
       {offline && (
         <div className="offline-banner" data-testid="offline-banner">

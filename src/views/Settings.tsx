@@ -1,4 +1,4 @@
-import { ArchiveRestore, Cloud, Crown, Download, ExternalLink, FileText, HardDriveDownload, LogOut, Mic, RefreshCw, Trash2, Undo2 } from 'lucide-react';
+import { ArchiveRestore, Cloud, Crown, Download, ExternalLink, FileText, HardDriveDownload, LogOut, Mic, Moon, RefreshCw, Sun, Trash2, Undo2 } from 'lucide-react';
 import { confirmDialog } from '../components/Dialog.tsx';
 import { formatSize, setAutoLikes, useAutoLikes, useOfflineVersion } from '../ui/offline.ts';
 import { setAutoOwn, useAutoOwn } from '../ui/ownOffline.ts';
@@ -12,6 +12,7 @@ import { SMART_EVERY, setSmartEvery, useSmartEvery } from '../recs/smartShuffle.
 import type { SpaceRules } from '../player/offline.ts';
 import { logout, navigate, toast, undislike, useApp } from '../store.ts';
 import { setMotion, setPulse, useMotion, usePulse } from '../ui/motion.ts';
+import { setTheme, useTheme } from '../ui/theme.ts';
 import { isIos } from '../ui/platform.ts';
 import { setPhoneSound, usePhoneSound } from '../player/phoneSound.ts';
 import { pushPresence } from '../player/shell.ts';
@@ -40,9 +41,10 @@ export function SettingsView() {
   const automix = usePlayer((s) => s.automix);
   const smartEvery = useSmartEvery((s) => s.every);
   const lang = useLang((s) => s.lang);
+  const theme = useTheme();
   const motion = useMotion((s) => s.enabled);
   const pulse = usePulse((s) => s.enabled);
-  const seeThrough = useSeeThrough((s) => s.value);
+  const seeThrough = useSeeThrough((s) => s[theme]);
   const summary = stats.summary(30);
   const [closeToTray, setCloseToTrayState] = useState(() => window.wave?.shellPrefs?.().closeToTray ?? false);
   const [autostart, setAutostartState] = useState(() => window.wave?.shellPrefs?.().autostart ?? false);
@@ -52,6 +54,61 @@ export function SettingsView() {
   return (
     <div className="page narrow">
       <h1 className="page-title">{t.nav.settings}</h1>
+
+      <div className="panel glass">
+        <h3>{s.appearance}</h3>
+        <div className="settings-row theme-row">
+          <span>{s.theme}</span>
+          <div className="segmented theme-picker" role="group" aria-label={s.theme} onKeyDown={(e) => {
+            if (e.code === 'Space') e.stopPropagation();
+          }}>
+            <button type="button" className={cx(theme === 'oni' && 'active')} aria-pressed={theme === 'oni'} onClick={() => setTheme('oni')} data-testid="theme-oni">
+              <Moon size={16} aria-hidden /> Oni
+            </button>
+            <button type="button" className={cx(theme === 'akane' && 'active')} aria-pressed={theme === 'akane'} onClick={() => setTheme('akane')} data-testid="theme-akane">
+              <Sun size={16} aria-hidden /> {s.akane}
+            </button>
+          </div>
+        </div>
+        <label className="toggle-row">
+          <div>
+            <div>{s.liveCovers}</div>
+            <div className="hint">{theme === 'akane' ? s.liveCoversAkane : s.liveCoversHint}</div>
+          </div>
+          <input type="checkbox" className="switch" checked={motion} onChange={(e) => setMotion(e.target.checked)} data-testid="live-covers" />
+        </label>
+        {(canAnalyzeAudio() || isIos) && (
+          <label className="toggle-row">
+            <div>
+              <div>{s.pulse}</div>
+              <div className="hint">{theme === 'akane' ? s.pulseAkane : s.pulseHint}</div>
+            </div>
+            <input type="checkbox" className="switch" checked={pulse} onChange={(e) => setPulse(e.target.checked)} data-testid="pulse" />
+          </label>
+        )}
+        {window.wave?.platform === 'electron' && (
+          <div className="slider-row">
+            <div className="slider-head">
+              <span>{s.seeThrough}</span>
+              <span className="slider-value">{Math.round(seeThrough * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              className="range"
+              min={0}
+              aria-label={s.seeThrough}
+              aria-valuetext={`${Math.round(seeThrough * 100)}%`}
+              max={MAX_SEE_THROUGH * 100}
+              step={5}
+              value={seeThrough * 100}
+              style={{ '--p': `${(seeThrough / MAX_SEE_THROUGH) * 100}%` } as React.CSSProperties}
+              onChange={(e) => setSeeThrough(theme, Number(e.target.value) / 100)}
+              data-testid="see-through"
+            />
+            <div className="hint">{s.seeThroughHint}</div>
+          </div>
+        )}
+      </div>
 
       <div className="panel glass">
         <h3>{s.account}</h3>
@@ -88,46 +145,6 @@ export function SettingsView() {
       </div>
 
       <AnimationsPanel />
-
-      <div className="panel glass">
-        <h3>{s.appearance}</h3>
-        <label className="toggle-row">
-          <div>
-            <div>{s.liveCovers}</div>
-            <div className="hint">{s.liveCoversHint}</div>
-          </div>
-          <input type="checkbox" className="switch" checked={motion} onChange={(e) => setMotion(e.target.checked)} data-testid="live-covers" />
-        </label>
-        {(canAnalyzeAudio() || isIos) && (
-          <label className="toggle-row">
-            <div>
-              <div>{s.pulse}</div>
-              <div className="hint">{s.pulseHint}</div>
-            </div>
-            <input type="checkbox" className="switch" checked={pulse} onChange={(e) => setPulse(e.target.checked)} data-testid="pulse" />
-          </label>
-        )}
-        {window.wave?.platform === 'electron' && (
-          <div className="slider-row">
-            <div className="slider-head">
-              <span>{s.seeThrough}</span>
-              <span className="slider-value">{Math.round(seeThrough * 100)}%</span>
-            </div>
-            <input
-              type="range"
-              className="range"
-              min={0}
-              max={MAX_SEE_THROUGH * 100}
-              step={5}
-              value={seeThrough * 100}
-              style={{ '--p': `${(seeThrough / MAX_SEE_THROUGH) * 100}%` } as React.CSSProperties}
-              onChange={(e) => setSeeThrough(Number(e.target.value) / 100)}
-              data-testid="see-through"
-            />
-            <div className="hint">{s.seeThroughHint}</div>
-          </div>
-        )}
-      </div>
 
       <div className="panel glass">
         <h3>{s.playback}</h3>
