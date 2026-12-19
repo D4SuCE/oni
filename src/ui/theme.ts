@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { applyIosTheme } from './iosTheme.ts';
 
-type Theme = 'oni' | 'akane';
+export type Theme = 'oni' | 'akane';
 const KEY = 'ui.theme';
 
 function readTheme(): Theme {

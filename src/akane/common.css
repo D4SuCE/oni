@@ -1,5 +1,21 @@
 html[data-theme=akane] .backdrop,html[data-theme=akane] .wave-hero::after,html[data-theme=akane] .wave-hero::before,html[data-theme=akane] .playerbar::before,html[data-theme=akane] .section-head h2::before,html[data-theme=akane] .nav-item.active::before{display:none}
 html[data-theme=akane] .app-root{background:var(--paper);height:100%;isolation:isolate}
+/* Use a single layer over Windows acrylic. Menus and dialogs remain solid. */
+html.acrylic[data-theme=akane] {
+  background: transparent;
+  --window-paper: rgb(from var(--paper) r g b / calc(1 - var(--akane-see-through, 0)));
+  --contrast-boost: min(80%, var(--akane-see-through, 0) * 150%);
+  --text-2: color-mix(in srgb, #5d5b5a, black var(--contrast-boost));
+  --text-3: color-mix(in srgb, #666260, black var(--contrast-boost));
+  --line: color-mix(in srgb, #d5d3d1, black calc(var(--akane-see-through, 0) * 85%));
+  --gold: color-mix(in srgb, #bd0a15, black calc(var(--akane-see-through, 0) * 75%));
+}
+html.acrylic[data-theme=akane] .app-root { background:var(--window-paper) }
+html.acrylic.akane-glass[data-theme=akane] .wave-hero,
+html.acrylic[data-theme=akane] .shell .playerbar { background:transparent }
+html.acrylic.akane-glass[data-theme=akane] .wave-scene {
+  filter: contrast(1.045) saturate(.86) url(#akane-ink);
+}
 html[data-theme=akane] .section{margin-top:0}
 html[data-theme=akane] .shelf{margin:0}
 html[data-theme=akane]:not(.ios) .sidebar .logo-mark{width:auto;height:auto;box-shadow:none;background:none;display:flex}

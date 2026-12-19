@@ -44,7 +44,7 @@ export function SettingsView() {
   const theme = useTheme();
   const motion = useMotion((s) => s.enabled);
   const pulse = usePulse((s) => s.enabled);
-  const seeThrough = useSeeThrough((s) => s.value);
+  const seeThrough = useSeeThrough((s) => s[theme]);
   const summary = stats.summary(30);
   const [closeToTray, setCloseToTrayState] = useState(() => window.wave?.shellPrefs?.().closeToTray ?? false);
   const [autostart, setAutostartState] = useState(() => window.wave?.shellPrefs?.().autostart ?? false);
@@ -86,7 +86,7 @@ export function SettingsView() {
             <input type="checkbox" className="switch" checked={pulse} onChange={(e) => setPulse(e.target.checked)} data-testid="pulse" />
           </label>
         )}
-        {window.wave?.platform === 'electron' && theme === 'oni' && (
+        {window.wave?.platform === 'electron' && (
           <div className="slider-row">
             <div className="slider-head">
               <span>{s.seeThrough}</span>
@@ -96,11 +96,13 @@ export function SettingsView() {
               type="range"
               className="range"
               min={0}
+              aria-label={s.seeThrough}
+              aria-valuetext={`${Math.round(seeThrough * 100)}%`}
               max={MAX_SEE_THROUGH * 100}
               step={5}
               value={seeThrough * 100}
               style={{ '--p': `${(seeThrough / MAX_SEE_THROUGH) * 100}%` } as React.CSSProperties}
-              onChange={(e) => setSeeThrough(Number(e.target.value) / 100)}
+              onChange={(e) => setSeeThrough(theme, Number(e.target.value) / 100)}
               data-testid="see-through"
             />
             <div className="hint">{s.seeThroughHint}</div>

@@ -230,6 +230,16 @@ export function WaveHero() {
       </div>
       {/* the blood-moon landscape (the window's backdrop art), the oni in front of the moon */}
       <div className="wave-scene" aria-hidden />
+      {akane && window.wave?.platform === 'electron' && (
+        <svg width="0" height="0" aria-hidden style={{ position: 'absolute' }}>
+          {/* Remove the white paper from the red and black print. Red ink, unlike paper,
+              has very little green. Subtract the paper from both colour and alpha. */}
+          <filter id="akane-ink" colorInterpolationFilters="sRGB">
+            <feColorMatrix in="SourceGraphic" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 3 0 0 -2" result="paper" />
+            <feComposite in="SourceGraphic" in2="paper" operator="arithmetic" k2="1" k3="-1" />
+          </filter>
+        </svg>
+      )}
       <div className="wave-art" aria-hidden>
         <div className="wave-mask" />
         <div className="wave-seal">

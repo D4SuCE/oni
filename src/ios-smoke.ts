@@ -1357,8 +1357,22 @@ async function importList() {
     return true;
   };
   const rows = (state?: string) => document.querySelectorAll(`[data-testid="import-row"]${state ? `[data-state="${state}"]` : ''}`).length;
-  w.navigate({ name: 'import' });
-  await until(() => document.querySelector('[data-testid="import-input"]'), 5000);
+  w.navigate({ name: 'library', tab: 'playlists' });
+  const tools = '[data-testid="playlist-actions"]';
+  await until(() => document.querySelector(tools), 5000);
+  const actions = document.querySelector(tools);
+  actions?.scrollIntoView({ block: 'center' });
+  const reachable = await until(() => {
+    const buttons = [...(actions?.querySelectorAll('button') ?? [])];
+    return actions?.closest('section')?.matches(':last-child') && buttons.length === 2 && buttons.every((button) => {
+      const { left, top, width, height } = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    });
+  }, 5000);
+  click(`${tools} [data-testid="import-card"]`);
+  const opened = await until(() => document.querySelector('[data-testid="import-input"]'), 5000);
+  report('library-tools', reachable && opened, `last buttons reachable ${reachable}, import opened ${opened}`);
+  if (!opened) return;
   type('Кино — Группа крови\nDaft Punk — One More Time');
   await sleep(100);
   click('[data-testid="import-find"]');

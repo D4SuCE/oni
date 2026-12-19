@@ -344,7 +344,7 @@ html[data-theme=akane].ios .track-sheet .dialog-actions .btn { height: 44px }
 
 /* The always-on-top Electron window has a fixed size of 380 × 112. */
 html[data-theme=akane].mini-window .mini[data-testid=mini] {
-  background: var(--paper);
+  background: var(--window-paper, var(--paper));
   border: 1px solid var(--line);
   border-radius: 12px;
   gap: 14px;

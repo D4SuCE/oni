@@ -334,6 +334,33 @@ await step('library: own and liked playlists', async () => {
   await shot('10-playlists');
 });
 
+await step('Akane theme and Oni: playlist actions come last in the library and both still open', async () => {
+  const nav = (name) => page.getByTestId(`nav-${name}`).click();
+  try {
+    for (const theme of ['oni', 'akane']) {
+      await nav('settings');
+      await page.getByTestId(`theme-${theme}`).click();
+      await nav('library');
+      const actions = page.locator(`html[data-theme="${theme}"] main`).getByTestId('playlist-actions');
+      const last = await actions.evaluate((row) => {
+        const section = row.closest('section');
+        const previous = section.previousElementSibling;
+        return section.matches(':last-child') && previous.matches('section') && row.getBoundingClientRect().top >= previous.getBoundingClientRect().bottom;
+      });
+      assert.ok(last, `${theme}: expected a separate section after the playlists`);
+      await actions.getByTestId('new-playlist').click();
+      await page.locator('.dialog input').press('Escape');
+      await actions.getByTestId('import-card').click();
+      await page.getByTestId('import-input').waitFor();
+    }
+  } finally {
+    if (await page.locator('.dialog').isVisible()) await page.keyboard.press('Escape');
+    await nav('settings');
+    await page.getByTestId('theme-oni').click();
+    await nav('library');
+  }
+});
+
 for (const [kind, tab, tabTitle] of [['album', 'albums', 'Альбомы'], ['artist', 'artists', 'Исполнители']]) {
   await step(`collection likes: save and remove an ${kind} (reverted)`, async () => {
     const target = await page.evaluate(async (kind) => {

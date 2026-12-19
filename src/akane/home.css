@@ -50,6 +50,7 @@ html[data-theme=akane] .nav-owner{color:var(--text-2)}
 html[data-theme=akane] .ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html[data-theme=akane] .sidebar>[data-testid=nav-settings]{margin-top:auto}
 html[data-theme=akane] .sidebar.collapsed{padding-inline:0;align-items:center}
+html[data-theme=akane]:not(.ios) .sidebar.collapsed{padding-inline-end:calc(100% - var(--rail))}
 html[data-theme=akane]:not(.ios) .sidebar.collapsed .logo-mark:before{font-size:clamp(38px,3.55vw,53px)}
 html[data-theme=akane] .collapsed .nav-item,html[data-theme=akane] .collapsed .nav-section,html[data-theme=akane] .collapsed .nav-section .icon-btn{width:clamp(44px,4vw,calc(var(--rail) - 13px));justify-content:center;padding:0}
 html[data-theme=akane] .collapsed .nav-item svg{width:clamp(21px,1.96vw,38px);stroke-width:1.68}
@@ -74,6 +75,17 @@ html[data-theme=akane] .sidebar.collapsed .playlist-popup .nav-label{display:blo
 html[data-theme=akane] .sidebar.collapsed .playlist-popup .nav-item svg{width:18px}
 html[data-theme=akane] .playlist-empty{display:block;padding:12px;color:var(--text-2);font-size:14px}
 /* Keep the expanded menu on the same axis as the icon rail. Row height is independent of window height. */
+html[data-theme=akane]:not(.ios) .sidebar{transition:padding-bottom var(--sidebar-motion)}
+html[data-theme=akane]:not(.ios) .sidebar-tools{transition:margin var(--sidebar-motion)}
+html[data-theme=akane]:not(.ios) .nav{transition:row-gap var(--sidebar-motion)}
+html[data-theme=akane]:not(.ios) .nav-item:not(.small){
+  transition:height var(--sidebar-motion),background .16s,color .16s
+}
+html[data-theme=akane]:not(.ios) :is(.nav-item,.nav-section) svg{transition:width var(--sidebar-motion)}
+html[data-theme=akane]:not(.ios) .nav-section{
+  flex-shrink:0;
+  transition:height var(--sidebar-motion),margin var(--sidebar-motion),padding-top var(--sidebar-motion)
+}
 html[data-theme=akane]:not(.ios) .sidebar:not(.collapsed){
   --inset:12px;
   --icon-slot:52px;
@@ -97,7 +109,7 @@ html[data-theme=akane]:not(.ios) .sidebar:not(.collapsed) .nav-item:not(.small){
   height:var(--nav-height);font-size:clamp(15px,1vw,16px)
 }
 html[data-theme=akane]:not(.ios) .sidebar:not(.collapsed) .nav-item:not(.small) svg{width:clamp(20px,1.45vw,24px)}
-html[data-theme=akane]:not(.ios) .sidebar:not(.collapsed) .nav-section{margin:12px 0 0;padding-top:9px;min-height:calc(var(--list-height) + 10px)}
+html[data-theme=akane]:not(.ios) .sidebar:not(.collapsed) .nav-section{margin:12px 0 0;padding-top:9px;height:calc(var(--list-height) + 10px)}
 html[data-theme=akane]:not(.ios) .sidebar:not(.collapsed) .nav-section .icon-btn{grid-column:1;grid-row:1}
 html[data-theme=akane]:not(.ios) .sidebar:not(.collapsed) .nav-section svg{width:21px}
 html[data-theme=akane]:not(.ios) .sidebar:not(.collapsed) .nav-section .nav-label{grid-column:2;font-size:clamp(14px,1vw,16px)}

@@ -307,11 +307,7 @@ html[data-theme=akane] .main .page:not(:has(.wave-hero)) .card-cover .cover { bo
 html[data-theme=akane] .main .page:not(:has(.wave-hero)) .card-cover:has(.round) { border-radius:50% }
 html[data-theme=akane] .main .page:not(:has(.wave-hero)) .card-title { font-size:clamp(14px,1.14cqw,21px); margin:0; line-height:1.28; font-weight:600 }
 html[data-theme=akane] .main .page:not(:has(.wave-hero)) .card-sub { margin-top:4px; font-size:clamp(13px,.97cqw,18px) }
-html[data-theme=akane] .main .page:not(:has(.wave-hero)) .card-cover.new-cover {
-  display:grid; place-items:center; background:#eeecea; color:var(--text); border:none;
-}
 html[data-theme=akane] .main .page:not(:has(.wave-hero)) .card-cover.liked-cover { background:var(--accent); color:white; border:0 }
-html[data-theme=akane] .main .new-card:hover .new-cover svg { color:var(--accent) }
 html[data-theme=akane] .main .history-context {
   align-items:baseline; flex-wrap:wrap; gap:4px 8px; margin:0 0 8px;
   font-size:clamp(14px,1.12cqw,20px); line-height:1.3; color:var(--text); overflow-wrap:anywhere;
@@ -359,7 +355,6 @@ html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .grid { grid-templa
 html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .shelf { grid-auto-columns:39%; gap:14px; padding:0; scrollbar-width:none }
 html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .card-cover { margin-bottom:9px }
 html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .card-title { font-size:14px; letter-spacing:-.035em }
-html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .card.new-card .card-title { white-space:normal; overflow-wrap:anywhere }
 html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .card-sub { margin-top:3px; font-size:12px }
 html[data-theme=akane].ios .main .page:not(:has(.wave-hero)) .card-play { display:none }
 html[data-theme=akane].ios .main .page-header:has(> .page-cover) {

@@ -160,37 +160,26 @@ function LikedTracks() {
   );
 }
 
-function NewPlaylistCard() {
+function PlaylistActions() {
   const t = useT();
+  const create = async () => {
+    const title = await askText(t.common.newPlaylist, '', t.common.create);
+    if (title) {
+      const pl = await createPlaylist(title);
+      navigate({ name: 'playlist', uid: pl.uid, kind: pl.kind });
+    }
+  };
   return (
-    <button
-      className="card new-card"
-      onClick={async () => {
-        const title = await askText(t.common.newPlaylist, '', t.common.create);
-        if (title) {
-          const pl = await createPlaylist(title);
-          navigate({ name: 'playlist', uid: pl.uid, kind: pl.kind });
-        }
-      }}
-    >
-      <div className="card-cover new-cover">
-        <Plus size={36} />
+    <Section title={t.library.addPlaylist}>
+      <div className="playlist-actions" data-testid="playlist-actions">
+        <button className="btn glass-btn" onClick={create} data-testid="new-playlist">
+          <Plus size={18} /> {t.common.newPlaylist}
+        </button>
+        <button className="btn glass-btn" onClick={() => navigate({ name: 'import' })} data-testid="import-card">
+          <Import size={18} /> {t.library.importPlaylist}
+        </button>
       </div>
-      <div className="card-title">{t.common.newPlaylist}</div>
-    </button>
-  );
-}
-
-/** Bringing a playlist over from Spotify, Apple Music, YouTube or a list (src/views/Import.tsx). */
-function ImportCard() {
-  const t = useT();
-  return (
-    <button className="card new-card" onClick={() => navigate({ name: 'import' })} data-testid="import-card">
-      <div className="card-cover new-cover">
-        <Import size={34} />
-      </div>
-      <div className="card-title">{t.transfer.title}</div>
-    </button>
+    </Section>
   );
 }
 
@@ -212,30 +201,32 @@ export function LikedSongsCard() {
 function Playlists() {
   const playlists = useApp((s) => s.playlists);
   const liked = useApp((s) => s.likedPlaylists);
+  const onlyLikedSongs = !playlists.length && !liked.length;
   const t = useT();
   return (
     <>
       <Section title={t.library.yourPlaylists}>
-        <div className="grid">
-          <NewPlaylistCard />
-          <ImportCard />
+        <div className={cx('grid', onlyLikedSongs && 'only-liked')}>
           <LikedSongsCard />
           {playlists.map((p) => (
             <PlaylistCard key={`${p.uid}-${p.kind}`} playlist={p} />
           ))}
         </div>
       </Section>
-      <Section title={t.library.likedPlaylists}>
-        {liked.length ? (
-          <div className="grid" data-testid="liked-playlists">
-            {liked.map((p) => (
-              <PlaylistCard key={`${p.uid}-${p.kind}`} playlist={p} />
-            ))}
-          </div>
-        ) : (
-          <div className="empty-hint">{t.library.noLikedPlaylists}</div>
-        )}
-      </Section>
+      {!onlyLikedSongs && (
+        <Section title={t.library.likedPlaylists}>
+          {liked.length ? (
+            <div className="grid" data-testid="liked-playlists">
+              {liked.map((p) => (
+                <PlaylistCard key={`${p.uid}-${p.kind}`} playlist={p} />
+              ))}
+            </div>
+          ) : (
+            <div className="empty-hint">{t.library.noLikedPlaylists}</div>
+          )}
+        </Section>
+      )}
+      <PlaylistActions />
     </>
   );
 }

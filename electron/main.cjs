@@ -221,6 +221,7 @@ function login(lang, clientId = OAUTH_CLIENT_ID, save = saveToken) {
 const caption = (light) => ({ color: '#00000000', symbolColor: light ? '#0d0c0c' : '#e8e8f0', height: 44 });
 ipcMain.on('wave:shell:light-theme', (event, light) => {
   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
+  nativeTheme.themeSource = light === true ? 'light' : 'dark';
   mainWindow.setTitleBarOverlay(caption(light === true));
 });
 

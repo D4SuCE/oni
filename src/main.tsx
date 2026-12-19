@@ -7,9 +7,13 @@ import './themes.css';
 import { loadStorage } from './api/storage.ts';
 import { isIos } from './ui/platform.ts';
 import { connectTheme } from './ui/theme.ts';
+import { connectSeeThrough } from './ui/seeThrough.ts';
 
 // Electron windows use Windows acrylic, so the page itself must stay see-through.
-if (window.wave?.platform === 'electron') document.documentElement.classList.add('acrylic');
+if (window.wave?.platform === 'electron') {
+  document.documentElement.classList.add('acrylic');
+  connectSeeThrough();
+}
 if (isIos) document.documentElement.classList.add('ios');
 connectTheme();
 // Asked by the iPhone's shell when Oni comes back from the background (OniViewController.checkPage):
