@@ -813,8 +813,29 @@ async function themes() {
     light = await select('akane', 'light') && localStorage.getItem('ui.theme') === 'akane';
     if (light) {
       click('[data-testid="nav-home"]');
-      light = await until(() => document.querySelector('.wave-hero'), 5000);
-      await picture('akane-home');
+      // The DOM can already contain Home while the simulator still shows dark Settings.
+      // Check the actual illustration and wait for the page transition and WebKit's paint.
+      const art = new Image();
+      light = await until(() => {
+        const scene = document.querySelector('.wave-hero .wave-scene');
+        if (!scene || !scene.getBoundingClientRect().height) return false;
+        const url = getComputedStyle(scene).backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1];
+        if (!url?.includes('akane')) return false;
+        if (!art.hasAttribute('src')) art.src = url;
+        const moving = scene.closest('.view-enter')?.getAnimations().some((a) => a.playState === 'running');
+        return art.naturalWidth && !moving && root.dataset.theme === 'akane';
+      }, 10000);
+      if (light) {
+        let painted = false;
+        void Promise.all([art.decode(), document.fonts.ready]).then(() => {
+          requestAnimationFrame(() => requestAnimationFrame(() => { painted = true; }));
+        }).catch(() => {});
+        light = await until(() => painted, 10000);
+        if (light) {
+          await sleep(1500); // WKWebView commits the finished frame to the native window asynchronously.
+          await picture('akane-home');
+        }
+      }
     }
   } finally {
     wave().navigate({ name: 'settings' });
