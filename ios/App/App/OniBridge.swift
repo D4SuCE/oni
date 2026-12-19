@@ -15,6 +15,7 @@ import Accelerate
 /// The app's own bridge controller: registers the plugins that live in this project.
 class OniViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
+        bridge?.registerPluginInstance(OniThemePlugin())
         bridge?.registerPluginInstance(KeychainPlugin())
         bridge?.registerPluginInstance(LoginPlugin())
         bridge?.registerPluginInstance(RemotePlugin())
@@ -78,5 +79,38 @@ class OniViewController: CAPBridgeViewController {
     private func revive(_ why: String) {
         CAPLog.print("⚡️  Oni: the page is gone (\(why)), loading it anew")
         webView?.reload()
+    }
+}
+
+/// The web page chooses the theme. Remember the last background here only to avoid
+/// showing the dark WebView while the page is loading on the next launch.
+@objc(OniThemePlugin)
+final class OniThemePlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "OniThemePlugin"
+    let jsName = "OniTheme"
+    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "apply", returnType: CAPPluginReturnPromise)]
+    private let lightKey = "oni.lightBackground"
+
+    override func load() {
+        if UserDefaults.standard.bool(forKey: lightKey) {
+            DispatchQueue.main.async { self.paint(light: true) }
+        }
+    }
+
+    @objc func apply(_ call: CAPPluginCall) {
+        let light = call.getBool("light") ?? false
+        DispatchQueue.main.async {
+            UserDefaults.standard.set(light, forKey: self.lightKey)
+            self.paint(light: light)
+            call.resolve()
+        }
+    }
+
+    @MainActor private func paint(light: Bool) {
+        let paper = UIColor(red: 249 / 255, green: 248 / 255, blue: 247 / 255, alpha: 1)
+        let background = light ? paper : bridge?.config.backgroundColor
+        webView?.backgroundColor = background
+        webView?.scrollView.backgroundColor = background
+        bridge?.statusBarStyle = light ? .darkContent : .default
     }
 }

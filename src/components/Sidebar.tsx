@@ -1,10 +1,11 @@
 import { Heart, History, Home, Library, ListMusic, Menu, Plus, Search, Settings } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import type { Playlist } from '../api/types.ts';
 import { useT } from '../i18n.ts';
 import { createPlaylist, isOwn, navigate, samePlaylist, useApp, type Route } from '../store.ts';
 import { isIos } from '../ui/platform.ts';
+import { useTheme } from '../ui/theme.ts';
 import { useUpdate } from '../ui/update.ts';
 import { cx } from '../ui/util.ts';
 import { askText } from './Dialog.tsx';
@@ -75,11 +76,110 @@ function toggleSidebar() {
   }
 }
 
+function PlaylistList({ children }: { children: ReactNode[] }) {
+  return <div className="nav-playlists">{children}</div>;
+}
+
+/** Reuse the same ordered, draggable rows beside the collapsed rail without resizing the page. */
+function PlaylistPopup({ children }: { children: ReactNode[] }) {
+  const t = useT();
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(false);
+  const close = () => setShown(false);
+
+  useLayoutEffect(() => {
+    const button = trigger.current;
+    const box = panel.current;
+    if (!shown || !button || !box) return;
+    const rail = button.closest('.sidebar')!;
+    const position = () => {
+      const rect = button.getBoundingClientRect();
+      const top = rect.top + (rect.height - box.offsetHeight) / 2;
+      box.style.top = `${Math.max(10, Math.min(top, rail.getBoundingClientRect().bottom - 10 - box.offsetHeight))}px`;
+    };
+    const outside = (e: Event) => {
+      if (e.target instanceof Node && !button.contains(e.target) && !box.contains(e.target)) close();
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+      button.focus({ preventScroll: true });
+    };
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(rail);
+    observer.observe(box);
+    const unsubscribe = useApp.subscribe((s, prev) => {
+      if (s.route !== prev.route) close();
+    });
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('focusin', outside, true);
+    document.addEventListener('keydown', escape, true);
+    window.addEventListener('blur', close);
+    return () => {
+      observer.disconnect();
+      unsubscribe();
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('focusin', outside, true);
+      document.removeEventListener('keydown', escape, true);
+      window.removeEventListener('blur', close);
+    };
+  }, [shown]);
+
+  return (
+    <>
+      <button
+        ref={trigger}
+        className="nav-item list-shortcut"
+        title={t.common.playlists}
+        aria-label={t.common.playlists}
+        aria-expanded={shown}
+        aria-controls={id}
+        data-testid="nav-playlists"
+        onClick={() => setShown((v) => !v)}
+        onKeyDown={(e) => {
+          if (e.code === 'Space') e.stopPropagation();
+        }}
+      >
+        <ListMusic size={19} />
+      </button>
+      <div
+        ref={panel}
+        id={id}
+        role="group"
+        aria-label={t.common.playlists}
+        className={cx('nav-playlists', shown && 'playlist-popup')}
+        onContextMenuCapture={close}
+        onClick={(e) => {
+          if ((e.target as Element).closest('button')) close();
+        }}
+        onKeyDown={(e) => {
+          if (e.code === 'Space') e.stopPropagation();
+          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const rows = Array.from(e.currentTarget.querySelectorAll('button'));
+          const index = rows.indexOf(e.target as HTMLButtonElement);
+          const next = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : index + (e.key === 'ArrowDown' ? 1 : -1);
+          rows[(next + rows.length) % rows.length]?.focus();
+        }}
+      >
+        {children.length ? children : <span className="playlist-empty">{t.nav.noPlaylists}</span>}
+      </div>
+    </>
+  );
+}
+
 export function Sidebar() {
   const route = useApp((s) => s.route);
   const playlists = useApp((s) => s.playlists);
   const likedPlaylists = useApp((s) => s.likedPlaylists);
   const open = useSidebar((s) => s.open);
+  const Playlists = useTheme() === 'akane' && !open && !isIos ? PlaylistPopup : PlaylistList;
   const updateReady = useUpdate((s) => s.status === 'ready');
   const own = playlists.filter((p) => isOwn(p));
   const order = useSidebarOrder((s) => s.order);
@@ -146,7 +246,7 @@ export function Sidebar() {
           <Plus size={16} />
         </button>
       </div>
-      <div className="nav-playlists">
+      <Playlists>
         {listed.map((p) => (
           <button
             key={`${p.uid}-${p.kind}`}
@@ -192,7 +292,7 @@ export function Sidebar() {
             </span>
           </button>
         ))}
-      </div>
+      </Playlists>
       <button className={cx('nav-item', route.name === 'settings' && 'active')} onClick={() => navigate({ name: 'settings' })} title={tip(t.nav.settings)} data-testid="nav-settings">
         <Settings size={19} />
         <span className="nav-label">{t.nav.settings}</span>

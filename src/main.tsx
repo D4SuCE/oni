@@ -2,14 +2,16 @@
 // which is only a remote and must not load the player itself.
 
 import './fonts.css';
-import './styles.css';
+import './themes.css';
 
 import { loadStorage } from './api/storage.ts';
 import { isIos } from './ui/platform.ts';
+import { connectTheme } from './ui/theme.ts';
 
 // Electron windows use Windows acrylic, so the page itself must stay see-through.
 if (window.wave?.platform === 'electron') document.documentElement.classList.add('acrylic');
 if (isIos) document.documentElement.classList.add('ios');
+connectTheme();
 // Asked by the iPhone's shell when Oni comes back from the background (OniViewController.checkPage):
 // a page that shows nothing (or does not answer) is loaded anew instead of staying black.
 (window as { __oniAlive?: () => boolean }).__oniAlive = () => (document.getElementById('root')?.childElementCount ?? 0) > 0;

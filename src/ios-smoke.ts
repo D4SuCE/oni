@@ -12,10 +12,11 @@ import { OniVolume } from './player/volume.ts';
 import { usePhoneSound } from './player/phoneSound.ts';
 import { background } from './ui/offline.ts';
 import { EQ_PRESETS, EQ_Q, eqResponse } from './player/eqCurve.ts';
-import { registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 
 type Wave = {
   audio: HTMLAudioElement;
+  navigate(route: import('./store.ts').Route): void;
   usePlayer: { getState(): { queue: { id: string; title: string }[]; index: number } };
   offline: { download(t: unknown): Promise<void>; has(id: string): boolean } | null;
   playTracks(tracks: unknown[], index: number, title: string): Promise<void>;
@@ -787,6 +788,41 @@ async function uploadPlays() {
   await wave().playTracks([found], 0, 'smoke upload');
   const playing = await until(() => !wave().audio.paused && wave().audio.currentTime > 1, 30000);
   report('upload-plays', Boolean(playing), `"${found.title}" at ${wave().audio.currentTime.toFixed(1)} s`);
+}
+
+/** Both theme choices must be reachable on the phone and change the current Settings page in place. */
+async function themes() {
+  wave().navigate({ name: 'settings' });
+  await until(() => document.querySelector('[data-testid="theme-akane"]'), 5000);
+  const root = document.documentElement;
+  const select = async (name: string, scheme: string) => {
+    const button = document.querySelector<HTMLElement>(`[data-testid="theme-${name}"]`);
+    if (!button) return false;
+    button.scrollIntoView({ block: 'center' });
+    const reachable = await until(() => {
+      const { left, right, top, height, width } = button.getBoundingClientRect();
+      return left >= 0 && right <= innerWidth && button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    }, 3000);
+    button.click();
+    const applied = await until(() => root.dataset.theme === name && getComputedStyle(root).colorScheme === scheme && button.getAttribute('aria-pressed') === 'true', 3000);
+    return reachable && applied && button.isConnected;
+  };
+  let light = false;
+  let dark = false;
+  try {
+    light = await select('akane', 'light') && localStorage.getItem('ui.theme') === 'akane';
+    if (light) {
+      click('[data-testid="nav-home"]');
+      light = await until(() => document.querySelector('.wave-hero'), 5000);
+      await picture('akane-home');
+    }
+  } finally {
+    wave().navigate({ name: 'settings' });
+    await until(() => document.querySelector('[data-testid="theme-oni"]'), 5000);
+    dark = await select('oni', 'dark');
+  }
+  const native = Capacitor.isPluginAvailable('OniTheme');
+  report('theme', native && light && dark, `native plugin ${native}, Akane ${light}, Oni ${dark}`);
 }
 
 /** Settings → Voice commands: a button per shared shortcut, each opening its iCloud page (not followed). */
@@ -1712,6 +1748,7 @@ export async function runSmoke() {
     await twice(eqMatch);
     await twice(eqButton);
     await twice(voiceShortcuts);
+    await twice(themes);
     await twice(animLight);
     await twice(updateCheck);
   } catch (e) {

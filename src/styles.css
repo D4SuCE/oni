@@ -2823,6 +2823,28 @@ html.ios .toast {
   justify-content: space-between;
   gap: 16px;
 }
+.theme-row {
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.theme-picker button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 16px;
+  height: 36px;
+  font-size: 14px;
+}
+html.ios .theme-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+html.ios .theme-picker button {
+  height: 44px;
+  padding: 0 6px;
+}
 /* Recap (History → Recap, src/views/Recap.tsx): big numbers, the top artists in a row, the top
    tracks ranked, genres as chips. */
 .recap-head {

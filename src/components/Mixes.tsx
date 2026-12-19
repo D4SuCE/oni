@@ -112,7 +112,14 @@ export function MixArt({ mix, title, big }: { mix: Mix; title: string; big?: boo
 export function MixCard({ mix, genres }: { mix: Mix; genres: Record<string, string> }) {
   const title = mixTitle(mix, genres);
   return (
-    <div className="card" onClick={() => navigate({ name: 'mix', id: mix.id })} role="button" tabIndex={0} data-testid="mix-card">
+    <div
+      className="card"
+      onClick={() => navigate({ name: 'mix', id: mix.id })}
+      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && e.currentTarget.click()}
+      role="button"
+      tabIndex={0}
+      data-testid="mix-card"
+    >
       <div className="card-cover">
         <MixArt mix={mix} title={title} />
         <button

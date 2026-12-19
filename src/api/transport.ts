@@ -65,6 +65,7 @@ export interface Transport {
   setPlayback?(state: ShellPlayback): void;
   shellPrefs?(): { closeToTray: boolean; autostart?: boolean; discord?: boolean };
   setCloseToTray?(enabled: boolean): void;
+  setLightTheme?(light: boolean): void;
   setAutostart?(enabled: boolean): void;
   /** Discord's status (electron/discord.cjs): on or off, and what plays (null: nothing). */
   setDiscord?(enabled: boolean): void;

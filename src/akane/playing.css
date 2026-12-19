@@ -1,0 +1,359 @@
+/* Аканэ · full player. Both sliders share one axis even when the time labels change. */
+html[data-theme=akane] .nowplaying {
+  --clock: 48px;
+  --rail-gap: 10px;
+  --safe-t: var(--safe-top, env(safe-area-inset-top, 0px));
+  --safe-b: var(--safe-bottom, env(safe-area-inset-bottom, 0px));
+  background: var(--paper);
+  color: var(--text);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  isolation: isolate;
+}
+html[data-theme=akane] .nowplaying.has-video { background: var(--paper) }
+html[data-theme=akane] .nowplaying .np-video::after {
+  background: linear-gradient(90deg, rgba(249,248,247,.76), rgba(249,248,247,.91) 54%, rgba(249,248,247,.97));
+}
+html[data-theme=akane] .nowplaying .np-close { top: 10px; left: 18px; width: 44px; height: 44px }
+html[data-theme=akane] .nowplaying .np-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  gap: clamp(42px, 5vw, 94px);
+  max-width: 1900px;
+  padding: clamp(50px, 6vh, 86px) clamp(36px, 6vw, 110px) clamp(22px, 4.5vh, 68px);
+  margin: 0 auto;
+  height: 100%;
+}
+html[data-theme=akane] .nowplaying .np-art {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) repeat(4, auto);
+  justify-items: center;
+  align-items: center;
+  container-type: size;
+  --jacket: min(72cqw, 67cqh);
+  --controls: min(100%, 620px);
+}
+/* The cover shares the title and playback controls' centre line. */
+html[data-theme=akane] .nowplaying .np-cover {
+  position: relative;
+  grid-area: 1 / 1;
+  width: auto;
+  height: 100%;
+  max-height: var(--jacket);
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1;
+  justify-self: center;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px #24151515, 0 12px 28px #28180e20;
+}
+html[data-theme=akane] .nowplaying .np-meta {
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin: clamp(14px, 2.6vh, 38px) 0 0;
+  gap: clamp(5px, 1vh, 16px);
+}
+html[data-theme=akane] .nowplaying .np-text { width: 100%; text-align: center }
+html[data-theme=akane] .nowplaying .np-text h1, html[data-theme=akane] .nowplaying .np-artists {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+html[data-theme=akane] .nowplaying .np-text h1 {
+  font-size: clamp(24px, 2.5vw, 50px);
+  line-height: 1.18;
+  font-weight: 700;
+  letter-spacing: -.05em;
+}
+html[data-theme=akane] .nowplaying .np-text h1.long { font-size: clamp(20px, 1.85vw, 33px); -webkit-line-clamp: 3 }
+html[data-theme=akane] .nowplaying .np-artists {
+  font-size: clamp(15px, 1.28vw, 21px);
+  margin-top: 5px;
+  line-height: 1.25;
+}
+html[data-theme=akane] .nowplaying .playing-on { margin-top: 3px; justify-content: center; display: inline-flex; gap: 5px }
+html[data-theme=akane] .nowplaying .playing-on + .playing-on { margin-left: 12px }
+html[data-theme=akane] .nowplaying .np-actions { display: flex; gap: clamp(6px, 1vw, 18px); justify-content: center }
+html[data-theme=akane] .nowplaying .np-actions .icon-btn { position: relative; width: 40px; height: 40px }
+html[data-theme=akane] .nowplaying .np-actions .sleep-left, html[data-theme=akane] .nowplaying .np-actions .rate-badge { bottom: 0; line-height: 1 }
+html[data-theme=akane] .nowplaying .np-seek, html[data-theme=akane] .nowplaying .np-volume {
+  display: grid;
+  width: var(--controls);
+  align-items: center;
+  grid-template-columns: var(--clock) minmax(0,1fr) var(--clock);
+  gap: var(--rail-gap);
+  margin: clamp(5px, 1.1vh, 16px) 0;
+}
+html[data-theme=akane] .nowplaying .np-seek .time { font-size: 13px }
+html[data-theme=akane] .nowplaying .np-volume {
+  grid-template-columns: 1fr calc((100% - 2 * var(--clock) - 2 * var(--rail-gap)) * .85) 1fr;
+  margin-bottom: 0;
+}
+html[data-theme=akane] .nowplaying .np-volume .range { width: 100% }
+html[data-theme=akane] .nowplaying .np-volume .icon-btn { justify-self: end; width: 36px; height: 36px }
+html[data-theme=akane] .nowplaying .np-volume .icon-btn > svg { width: 21px }
+html[data-theme=akane] .nowplaying .transport.big { gap: clamp(12px, 2vw, 30px) }
+html[data-theme=akane] .nowplaying .transport.big .play-btn { width: clamp(54px, 7vh, 72px); height: clamp(54px, 7vh, 72px) }
+html[data-theme=akane] .nowplaying .transport.big .icon-btn { width: 44px; height: 44px }
+html[data-theme=akane] .nowplaying .transport.big .icon-btn svg { width: 22px; height: 22px }
+html[data-theme=akane] .nowplaying .transport.big .play-btn svg { width: 42%; height: auto }
+html[data-theme=akane] .nowplaying .transport.big .play-btn .lucide-play { transform: translateX(1.5px) }
+
+/* The queue keeps its own scroll position. Its tabs stay in the same place. */
+html[data-theme=akane] .nowplaying .np-side.glass {
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  padding-left: clamp(24px, 4vw, 72px);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  min-width: 0;
+  container-type: inline-size;
+}
+html[data-theme=akane] .nowplaying .np-side .tabs {
+  display: flex;
+  padding: 0;
+  gap: clamp(16px, 5cqw, 34px);
+  margin: 0;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+}
+html[data-theme=akane] .nowplaying .np-side .tab {
+  height: clamp(46px, 6.4vh, 68px);
+  color: var(--text-2);
+  background: none;
+  border-radius: 0;
+  border: 0;
+  padding: 0;
+  font-size: clamp(17px, 4.45cqw, 29px);
+  font-weight: 600;
+  letter-spacing: -.04em;
+}
+html[data-theme=akane] .nowplaying .np-side .tab:hover { color: var(--accent) }
+html[data-theme=akane] .nowplaying .np-side .tab.active { color: var(--text); box-shadow: inset 0 -3px var(--accent) }
+html[data-theme=akane] .nowplaying .queue, html[data-theme=akane] .nowplaying .similar {
+  min-height: 0;
+  padding: 0 6px 12px 0;
+  overscroll-behavior: contain;
+}
+html[data-theme=akane] .nowplaying .q-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  padding: clamp(18px, 3.2vh, 32px) 0 10px;
+  color: var(--text-2);
+  font-size: clamp(11px, .82vw, 14px);
+  letter-spacing: .16em;
+}
+html[data-theme=akane] .nowplaying .q-label .wave-stats { letter-spacing: 0; font-weight: 500; text-transform: none }
+html[data-theme=akane] .nowplaying .q-row {
+  --art-side: clamp(42px, 3.8vw, 64px);
+  grid-template-columns: var(--art-side) minmax(0,1fr) 34px;
+  padding: clamp(6px, .9vh, 12px) 0;
+  gap: clamp(12px, 1.15vw, 20px);
+  border-radius: 0;
+}
+html[data-theme=akane] .nowplaying .q-row .cover {
+  width: var(--art-side) !important;
+  height: var(--art-side) !important;
+}
+html[data-theme=akane] .nowplaying .q-row .tr-title, html[data-theme=akane] .nowplaying .similar .tr-title {
+  color: var(--text);
+  font-size: clamp(14px, 1.08vw, 20px);
+  font-weight: 600;
+  letter-spacing: -.035em;
+}
+html[data-theme=akane] .nowplaying .q-row .tr-artists, html[data-theme=akane] .nowplaying .similar .tr-artists {
+  font-size: clamp(12.5px, .94vw, 17px);
+  margin-top: 3px;
+  color: var(--text-2);
+}
+html[data-theme=akane] .nowplaying .q-row.current {
+  --art-side: clamp(52px, 5.2vw, 84px);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: clamp(18px, 2.8vh, 33px);
+}
+html[data-theme=akane] .nowplaying .q-row.current .tr-title, html[data-theme=akane] .nowplaying .similar .active .tr-title { color: var(--accent-deep) }
+html[data-theme=akane] .nowplaying .q-row.current .tr-title { font-size: clamp(17px, 1.48vw, 24px) }
+html[data-theme=akane] .nowplaying .q-row .icon-btn { width: 34px; height: 34px; opacity: .6 }
+html[data-theme=akane] .nowplaying .q-row:focus-within .icon-btn, html[data-theme=akane] .nowplaying .q-row:hover .icon-btn { opacity: 1 }
+html[data-theme=akane] .nowplaying .similar { padding-top: 12px }
+html[data-theme=akane] .nowplaying .similar .no-album .track-row {
+  grid-template-columns: 26px 40px minmax(0,1fr) 32px 54px 32px;
+  gap: clamp(4px, 1.6cqw, 14px);
+  height: clamp(58px, 7.4vh, 82px);
+  padding: 0;
+}
+html[data-theme=akane] .nowplaying .similar .track-row:focus-within :is(.tr-like,.tr-more,.tr-play) { opacity: 1 }
+@container (max-width: 450px) {
+  html[data-theme=akane] .nowplaying .similar .no-album .track-row { grid-template-columns: 40px minmax(0,1fr) 32px 54px 32px }
+  html[data-theme=akane] .nowplaying .similar .tr-num { display: none }
+}
+html[data-theme=akane] .nowplaying .lyrics, html[data-theme=akane] .nowplaying .lyrics-plain {
+  min-height: 0;
+  padding: 24px 12px 42vh 0;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+html[data-theme=akane] .nowplaying .lyrics-plain { font-weight: 500; font-size: clamp(16px, 1.45vw, 24px); color: var(--text) }
+html[data-theme=akane] .nowplaying .lyric {
+  color: var(--text-2);
+  font-size: clamp(20px, 1.9vw, 36px);
+  font-weight: 650;
+  letter-spacing: -.035em;
+  line-height: 1.22;
+  margin-bottom: .86em;
+}
+html[data-theme=akane] .nowplaying .lyric.past { color: #777370 }
+html[data-theme=akane] .nowplaying .lyric.active { color: var(--text); transform: none }
+html[data-theme=akane] .nowplaying .lyric.active .sung { color: var(--accent); text-shadow: none }
+html[data-theme=akane] .nowplaying .lyric.active .sung-edge { color: color-mix(in srgb, var(--accent) calc(var(--part, 0) * 100%), var(--text)) }
+html[data-theme=akane] .nowplaying .lyrics-none { margin: auto; align-items: center; text-align: center; font-size: 15px }
+html[data-theme=akane] .nowplaying :is(.lyrics-none,.lyrics-source) .btn { border: 1px solid var(--line); color: var(--text); font-weight: 550 }
+html[data-theme=akane] .nowplaying :is(.lyrics-none,.lyrics-source) .btn:hover { background: var(--hover) }
+
+/* Phone controls sit under the title. In the lyrics view the cover becomes a 56 px back target. */
+html[data-theme=akane].ios .nowplaying { --clock: 40px; --rail-gap: 6px }
+html[data-theme=akane].ios .nowplaying .np-stage {
+  grid-template-columns: minmax(0,1fr);
+  gap: 0;
+  padding: calc(var(--safe-t) + 52px) max(env(safe-area-inset-right), 20px)
+    calc(var(--safe-b) + 16px) max(env(safe-area-inset-left), 20px);
+}
+html[data-theme=akane].ios .nowplaying .np-close { top: calc(var(--safe-t) + 3px); left: max(env(safe-area-inset-left), 10px) }
+html[data-theme=akane].ios .nowplaying .np-side { display: none }
+html[data-theme=akane].ios .nowplaying .np-art {
+  --jacket: min(84cqw, var(--np-cover, 100%));
+}
+html[data-theme=akane].ios .nowplaying .np-meta { margin-top: 16px; gap: 10px; align-items: stretch }
+html[data-theme=akane].ios .nowplaying .np-text h1 { font-size: clamp(22px,6.6vw,29px); line-height: 1.14; letter-spacing: -.035em }
+html[data-theme=akane].ios .nowplaying .np-text h1.long { font-size: clamp(17px,5vw,22px) }
+html[data-theme=akane].ios .nowplaying .np-artists { font-size: 15px }
+html[data-theme=akane].ios .nowplaying .np-actions { display: flex; justify-content: space-evenly; gap: 0; margin: 0 -12px }
+html[data-theme=akane].ios .nowplaying .np-actions .icon-btn { width: 44px; height: 44px; flex: 0 1 44px; min-width: 0 }
+html[data-theme=akane].ios .nowplaying .np-actions svg { width: min(21px,5.1vw); height: auto }
+html[data-theme=akane].ios .nowplaying .np-seek { height: 32px; margin: 4px 0 12px }
+html[data-theme=akane].ios .nowplaying .np-seek .time { font-size: 11.5px }
+html[data-theme=akane].ios .nowplaying .np-volume { margin-top: 10px }
+html[data-theme=akane].ios .nowplaying :is(.np-seek,.np-volume) .range { height: 32px }
+html[data-theme=akane].ios .nowplaying .transport.big { gap: clamp(6px,4cqw,22px) }
+html[data-theme=akane].ios .nowplaying .transport.big .play-btn { width: 60px; height: 60px }
+html[data-theme=akane].ios .nowplaying.sung .np-art {
+  grid-template-columns: 56px minmax(0,1fr);
+  grid-template-rows: auto minmax(0,1fr) repeat(3,auto);
+  justify-items: stretch;
+}
+html[data-theme=akane].ios .nowplaying.sung .np-cover {
+  width: 56px;
+  height: 56px;
+  max-height: 56px;
+  border-radius: 5px;
+  box-shadow: none;
+  cursor: pointer;
+}
+html[data-theme=akane].ios .nowplaying.sung .np-meta { margin: 0 }
+html[data-theme=akane].ios .nowplaying.sung .np-actions { display: none }
+html[data-theme=akane].ios .nowplaying.sung .np-text { text-align: left }
+html[data-theme=akane].ios .nowplaying.sung .np-text h1 { font-size: 18px; -webkit-line-clamp: 1 }
+html[data-theme=akane].ios .nowplaying.sung .np-artists { font-size: 14px; -webkit-line-clamp: 1 }
+html[data-theme=akane].ios .nowplaying.sung .np-sung { margin-inline: -20px; min-width: 0; overflow: hidden }
+html[data-theme=akane].ios .nowplaying .np-sung :is(.lyrics,.lyrics-plain) { padding: 18vh 20px 27vh }
+html[data-theme=akane].ios .nowplaying .np-sung .lyric { font-size: clamp(22px, 6.4vw, 29px); margin-bottom: .88em }
+html[data-theme=akane].ios .nowplaying .np-sung .lyric.active { font-size: clamp(25px, 7.6vw, 32px) }
+html[data-theme=akane].ios .nowplaying .np-sung .lyrics-none { margin: auto }
+html[data-theme=akane].ios .nowplaying .q-sheet.glass {
+  padding: 10px 12px calc(10px + var(--safe-b));
+  background: var(--paper);
+  border: none;
+  box-shadow: none;
+  max-height: min(80dvh, 100% - var(--safe-t) - 10px);
+}
+html[data-theme=akane].ios .nowplaying .q-sheet-head { padding: 4px 0 9px 6px; border-bottom: 1px solid var(--line) }
+html[data-theme=akane].ios .nowplaying .q-sheet-head h3 { font-size: 22px; letter-spacing: -.04em }
+html[data-theme=akane].ios .nowplaying .q-sheet-head .icon-btn { width: 44px; height: 44px }
+html[data-theme=akane].ios .nowplaying .q-sheet .queue { padding: 0 0 0 6px }
+html[data-theme=akane].ios .nowplaying .q-row { grid-template-columns: var(--art-side) minmax(0,1fr) 40px }
+html[data-theme=akane].ios .nowplaying .q-row.current { grid-template-columns: var(--art-side) minmax(0,1fr) }
+html[data-theme=akane].ios .nowplaying .q-row .icon-btn { display: none }
+html[data-theme=akane].ios .nowplaying .q-row .drag-handle { width: 40px; height: 44px }
+@media (orientation: portrait) and (min-height: 750px) {
+  html[data-theme=akane].ios .nowplaying:not(.sung) .np-stage { padding-bottom: calc(var(--safe-b) + 4vh) }
+  html[data-theme=akane].ios .nowplaying:not(.sung) .np-meta { margin-top: 20px; gap: 16px }
+  html[data-theme=akane].ios .nowplaying:not(.sung) .np-seek { margin: 12px 0 22px }
+}
+@media (max-height: 700px) {
+  html[data-theme=akane].ios .nowplaying .np-meta { gap: 4px; margin-top: 8px }
+  html[data-theme=akane].ios .nowplaying .np-text h1 { font-size: 22px }
+  html[data-theme=akane].ios .nowplaying .np-text h1.long { font-size: 17px }
+  html[data-theme=akane].ios .nowplaying .transport.big .play-btn { width: 52px; height: 52px }
+  html[data-theme=akane].ios .nowplaying .np-seek { margin: 0 0 6px }
+  html[data-theme=akane].ios .nowplaying .np-volume { margin-top: 4px }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  html[data-theme=akane].ios .nowplaying .np-art {
+    grid-template-columns: minmax(0,.92fr) minmax(0,1fr);
+    grid-template-rows: 1fr auto auto auto;
+    column-gap: 18px;
+    --jacket: min(35cqw, 88cqh);
+  }
+  html[data-theme=akane].ios .nowplaying:not(.sung) .np-cover { grid-row: 1/-1 }
+  html[data-theme=akane].ios .nowplaying:not(.sung) .np-art > :not(.np-cover) { grid-column: 2 }
+  html[data-theme=akane].ios .nowplaying .transport.big { gap: 5px }
+  html[data-theme=akane].ios .nowplaying .np-actions svg { width: 17px }
+  html[data-theme=akane].ios .nowplaying .np-meta { margin: 0 }
+}
+
+/* Song information and editing use the same fields as the library. */
+html[data-theme=akane] .dialog.glass.track-sheet {
+  width: min(480px, 100% - 32px);
+  max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 36px);
+  overflow: auto;
+  padding: clamp(18px, 3vw, 30px);
+}
+html[data-theme=akane] .track-sheet h3 {
+  font-size: clamp(21px, 2vw, 29px);
+  letter-spacing: -.045em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+html[data-theme=akane] .track-sheet .info-rows { border-top: 1px solid var(--line) }
+html[data-theme=akane] .track-sheet .info-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  font-size: 14px;
+  padding: 11px 0;
+  line-height: 1.35;
+}
+html[data-theme=akane] .track-sheet .info-row dt { color: var(--text-2); overflow-wrap: anywhere }
+html[data-theme=akane] .track-sheet .info-row dd { font-weight: 550; text-align: right }
+html[data-theme=akane] .track-sheet .info-row .link { color: var(--accent-deep) }
+html[data-theme=akane] .track-sheet .field { margin-top: 16px }
+html[data-theme=akane] .track-sheet .field .hint { font-size: 14px }
+html[data-theme=akane] .track-sheet .input { min-width: 0 }
+html[data-theme=akane] .track-sheet .input:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+html[data-theme=akane] .track-sheet .dialog-actions .btn { min-width: 100px }
+html[data-theme=akane].ios .track-sheet .input { font-size: 16px }
+html[data-theme=akane].ios .track-sheet .dialog-actions .btn { height: 44px }
+
+/* The always-on-top Electron window has a fixed size of 380 × 112. */
+html[data-theme=akane].mini-window .mini[data-testid=mini] {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  gap: 14px;
+  padding: 12px 12px 15px;
+}
+html[data-theme=akane].mini-window .mini-cover { width: 82px; height: 82px; border-radius: 4px; box-shadow: none }
+html[data-theme=akane].mini-window .mini-title { font-size: 15px; letter-spacing: -.035em; font-weight: 650 }
+html[data-theme=akane].mini-window .mini-artist { font-size: 13px; letter-spacing: -.02em }
+html[data-theme=akane].mini-window .mini-controls { gap: 8px; margin: 6px 0 0 -7px }
+html[data-theme=akane].mini-window .mini-controls .play-btn { color: white; background: var(--text); box-shadow: none; width: 34px; height: 34px }
+html[data-theme=akane].mini-window .mini-controls .play-btn .lucide-play { transform: translateX(1px) }
+html[data-theme=akane].mini-window .mini-progress { background: var(--line) }

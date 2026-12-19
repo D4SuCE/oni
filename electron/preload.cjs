@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('wave', {
   onLink: (cb) => ipcRenderer.on('wave:link', (_e, link) => cb(link)),
   setPlayback: (state) => ipcRenderer.send('wave:playback', state),
   shellPrefs: () => ipcRenderer.sendSync('wave:shell:prefs'),
+  setLightTheme: (light) => ipcRenderer.send('wave:shell:light-theme', light),
   setCloseToTray: (enabled) => ipcRenderer.send('wave:shell:close-to-tray', enabled),
   setAutostart: (enabled) => ipcRenderer.send('wave:shell:autostart', enabled),
   setDiscord: (enabled) => ipcRenderer.send('wave:shell:discord', enabled),

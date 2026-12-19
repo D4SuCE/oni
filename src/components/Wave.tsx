@@ -7,7 +7,8 @@ import { history, isMyWave, isOwnWave, PLAIN_WAVE, playOwnWave, playWave, retune
 import { useListTitle, useSourceTitle } from './SourceTitle.ts';
 import { useApp } from '../store.ts';
 import { useSwipeDown } from '../ui/swipe.ts';
-import { cx, useAsync } from '../ui/util.ts';
+import { useTheme } from '../ui/theme.ts';
+import { cx, useAsync, useEscape } from '../ui/util.ts';
 import { DIVERSITIES as DIVERSITY, LANGUAGES as LANGUAGE, MOODS as MOOD, type WaveTuning } from '../wave/engine.ts';
 import { OWN_MODES } from '../wave/own.ts';
 import { confirmDialog } from './Dialog.tsx';
@@ -79,6 +80,8 @@ export function TuningPanel() {
   const [historySize, setHistorySize] = useState(history.size);
   const contexts = useAsync(() => api.waveContexts(), []);
   const close = useCallback(() => useApp.setState({ tuningOpen: false }), []);
+  const theme = useTheme();
+  useEscape(close, theme === 'akane');
   const sheet = useRef<HTMLElement>(null);
   const grip = useRef<HTMLDivElement>(null);
   useSwipeDown(sheet, close, grip);
@@ -182,6 +185,7 @@ export function TuningPanel() {
 }
 
 export function WaveHero() {
+  const akane = useTheme() === 'akane';
   // Whatever plays takes the banner's title (My Wave's tracks too); above it, where it plays
   // from. "My Wave" is offered unless plain My Wave is what plays: from a radio, a list, or My
   // Wave with settings, where it also clears those settings.
@@ -240,13 +244,13 @@ export function WaveHero() {
             {track.title}
           </h1>
         ) : (
-          <h1>{t.common.myWave}</h1>
+          <h1 lang={akane ? 'en' : undefined}>{akane ? 'My Wave' : t.common.myWave}</h1>
         )}
         <p className={cx('wave-desc', !desc.length && 'tagline')} data-testid="wave-desc">
           {desc.length ? desc.join(' · ') : w.tagline}
           {offerMyWave && (
             <>
-              {' · '}
+              {!akane && ' · '}
               <button className="link wave-back" onClick={() => playWave(PLAIN_WAVE)} data-testid="wave-back">
                 {w.backToMyWave}
               </button>

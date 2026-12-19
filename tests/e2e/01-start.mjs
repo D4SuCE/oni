@@ -106,3 +106,51 @@ await step('button labels sit in the middle of the button', async () => {
   const bad = off.filter((b) => Math.abs(b.off) > 0.6);
   if (!off.length || bad.length) throw new Error(`${off.length} buttons, off-centre (px, + is low): ${JSON.stringify(bad)}`);
 });
+
+await step('Akane theme in Settings: persists after a reload, playlists pop out without moving the page, back to Oni', async () => {
+  const scheme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  const scene = page.locator('.wave-scene');
+  const original = await scene.evaluate((el) => getComputedStyle(el).backgroundImage);
+  const selected = (theme) => page.locator(`html[data-theme="${theme}"] [data-testid="theme-${theme}"][aria-pressed="true"]`).waitFor({ timeout: 5000 });
+  await page.getByTestId('nav-settings').click();
+  await selected('oni');
+  if (await scheme() !== 'dark') throw new Error('Oni should still be dark by default');
+  try {
+    await page.getByTestId('theme-akane').click();
+    await selected('akane');
+    if (await scheme() !== 'light') throw new Error('Akane did not turn light immediately');
+    await page.reload();
+    await page.waitForSelector('.wave-hero');
+    if (await page.locator('html').getAttribute('data-theme') !== 'akane' || await scheme() !== 'light') throw new Error('Akane not restored');
+    await scene.evaluate(async (el, original) => {
+      const background = getComputedStyle(el).backgroundImage;
+      if (background === original) throw new Error('Akane still shows the original artwork');
+      const image = new Image();
+      image.src = background.slice(5, -2);
+      await image.decode();
+    }, original);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all(document.querySelector('.view-enter').getAnimations().map((a) => a.finished));
+    });
+    await shot('01-akane-home');
+    const main = page.locator('main');
+    const before = await main.boundingBox();
+    const shortcut = page.getByTestId('nav-playlists');
+    await shortcut.click();
+    await page.locator('.playlist-popup').waitFor({ timeout: 5000 });
+    const after = await main.boundingBox();
+    if (before.x !== after.x || before.width !== after.width) throw new Error('opening playlists moved the page');
+    await page.keyboard.press('Escape');
+    await page.locator('.nav-playlists').waitFor({ state: 'hidden', timeout: 5000 });
+    if (await shortcut.getAttribute('aria-expanded') !== 'false') throw new Error('playlists still open');
+    await page.getByTestId('nav-settings').click();
+    await selected('akane');
+  } finally {
+    if (!await page.getByTestId('theme-oni').isVisible()) await page.getByTestId('nav-settings').click();
+    await page.getByTestId('theme-oni').click();
+    await selected('oni');
+    await page.getByTestId('nav-home').click();
+  }
+  if (await scheme() !== 'dark' || await page.getByTestId('nav-playlists').isVisible()) throw new Error('Oni not restored');
+});
