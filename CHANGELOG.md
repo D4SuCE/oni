@@ -13,6 +13,8 @@
 
 ## [Не выпущено]
 
+## [3.9.1] — 2026-12-21
+
 ### Исправлено
 - На главной в теме «Аканэ» буквы в названии трека видны целиком. На Windows при наведении на кнопку воспроизведения больше не обрезается левый край красного круга.
 
@@ -1146,7 +1148,8 @@
 - Фон-картина «Blood Moon Over Misty Pagodas», прозрачность окна (Acrylic).
 - Живые видеообложки Яндекса и пульсация обложек в такт музыке.
 
-[Не выпущено]: https://github.com/D4SuCE/oni/compare/v3.9.0...HEAD
+[Не выпущено]: https://github.com/D4SuCE/oni/compare/v3.9.1...HEAD
+[3.9.1]: https://github.com/D4SuCE/oni-releases/releases/tag/v3.9.1
 [3.9.0]: https://github.com/D4SuCE/oni-releases/releases/tag/v3.9.0
 [3.8.3]: https://github.com/D4SuCE/oni-releases/releases/tag/v3.8.3
 [3.8.2]: https://github.com/D4SuCE/oni-releases/releases/tag/v3.8.2
