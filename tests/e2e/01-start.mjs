@@ -155,6 +155,44 @@ await step('Akane theme in Settings: persists after a reload, playlists pop out 
   if (await scheme() !== 'dark' || await page.getByTestId('nav-playlists').isVisible()) throw new Error('Oni not restored');
 });
 
+await step('Akane theme: the enlarged play circle and track descenders fit on Home', async () => {
+  const saved = await page.evaluate(() => {
+    const { queue, index, source } = window.__wave.usePlayer.getState();
+    return { queue, index, source };
+  });
+  await page.getByTestId('nav-settings').click();
+  try {
+    await page.getByTestId('theme-akane').click();
+    await page.getByTestId('nav-home').click();
+    await page.evaluate(() => {
+      const track = { id: 'test-title', title: 'Signs', artists: [{ id: 1, name: 'ronnie!' }], albums: [] };
+      window.__wave.usePlayer.setState({ queue: [track], index: 0, source: { kind: 'wave' } });
+    });
+    const title = page.getByTestId('wave-track');
+    await title.waitFor();
+    const play = page.getByTestId('wave-play');
+    await play.hover();
+    const circle = await play.evaluate(async (button) => {
+      await document.fonts.ready;
+      const disc = button.querySelector('svg');
+      await Promise.all(disc.getAnimations().map((a) => a.finished));
+      const { x, y, height } = disc.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(x + 0.5, y + height / 2));
+    });
+    // Include the area below the line and compare with the same text allowed to paint freely.
+    const { x, y, width, height } = await title.boundingBox();
+    const clip = { x: x - 10, y: y - 10, width: width + 20, height: height + 20 };
+    const actual = await page.screenshot({ clip });
+    const full = await page.screenshot({ clip, style: '.wave-track { overflow: visible !important }' });
+    if (!circle || !actual.equals(full)) throw new Error(`Fully visible on Home: circle=${circle}, title=${actual.equals(full)}`);
+  } finally {
+    await page.evaluate((state) => window.__wave.usePlayer.setState(state), saved);
+    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('theme-oni').click();
+    await page.getByTestId('nav-home').click();
+  }
+});
+
 await step('Akane theme and Oni: Liked songs stays on one line as the sidebar opens', async () => {
   const toggle = page.getByTestId('sidebar-toggle');
   const language = (name) => page.locator('.segmented button', { hasText: name }).click();

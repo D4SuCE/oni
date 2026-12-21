@@ -113,7 +113,7 @@ html[data-theme=akane].ios .wave-hero .wave-content h1:not(.wave-track) {
   margin:0 0 0 -.045em;font-size:min(13.15vw,78px);line-height:.873;letter-spacing:-.035em;
 }
 html[data-theme=akane].ios .wave-hero .wave-content h1.wave-track {
-  margin:0;width:40vw;font-size:min(6.6vw,37px);line-height:1.04;letter-spacing:-.04em;
+  margin:0 -.1em -.1em;width:40vw;font-size:min(6.6vw,37px);line-height:1.04;letter-spacing:-.04em;
 }
 html[data-theme=akane].ios .wave-hero .wave-content:has(.wave-track) .kicker {margin-bottom:2.2vw;letter-spacing:.1em}
 html[data-theme=akane].ios .wave-hero .wave-content .wave-desc {
