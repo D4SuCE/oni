@@ -122,6 +122,8 @@ html[data-theme=akane] .home-top{position:absolute;z-index:1;top:clamp(15px,2.7v
 html[data-theme=akane] .greeting{font-size:clamp(17px,1.78cqw,38px);letter-spacing:-.045em;font-weight:500;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 html[data-theme=akane] .wave-hero{
   position:relative;container-type:size;
+  /* Let the play disc grow to the left but keep the illustration clipped vertically. */
+  overflow:visible clip;
   height:min(45cqw,calc(100dvh - var(--bar) - var(--row) - var(--gap)));
   min-height:348px;
   margin-bottom:var(--gap)
@@ -136,7 +138,9 @@ html[data-theme=akane] .wave-content .kicker{max-width:34cqw;font-size:clamp(10p
   line-height:1.45;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-theme=akane] .wave-content h1{width:min-content;margin:3.55cqh 0 0 -.046em;font-size:min(21.5cqh,9.95cqw);font-weight:700;letter-spacing:-.029em;
   line-height:.854;color:#070707;text-transform:uppercase}
-html[data-theme=akane] .wave-content h1.wave-track{width:34cqw;margin-top:4cqh;line-height:1.02;font-size:clamp(31px,11cqh,102px);letter-spacing:-.042em;
+html[data-theme=akane] .wave-content h1.wave-track{width:34cqw;line-height:1.02;font-size:clamp(31px,11cqh,102px);letter-spacing:-.042em;
+  /* Keep the same line breaks and artist position while giving Д, g and у room inside the clip. */
+  box-sizing:content-box;padding:0 .1em .1em;margin:4cqh -.1em -.1em calc(-.046em - .1em);
   overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;text-transform:none;text-wrap:balance}
 html[data-theme=akane] .wave-desc{font-size:clamp(14px,3.32cqh,34px);line-height:1.22;letter-spacing:-.035em;color:var(--text-2);margin:2.65cqh 0 0;
   width:33cqw;max-height:2.44em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;text-wrap:balance}
