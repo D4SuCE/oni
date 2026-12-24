@@ -1,5 +1,5 @@
 {
-  "version": "5.132.0",
+  "version": "5.133.2",
   "endpoints": [
     "DELETE pin/album",
     "DELETE pin/artist",
