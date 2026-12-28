@@ -1,1 +1,1 @@
-- [52133882448/1](https://github.com/D4SuCE/oni/actions/runs/52133882448/attempts/1) · [report](52133882448-1.md)
+- [52373275408/1](https://github.com/D4SuCE/oni/actions/runs/52373275408/attempts/1) · [report](52373275408-1.md)
