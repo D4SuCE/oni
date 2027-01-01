@@ -73,6 +73,9 @@ await step('download a track: encrypted on disk, then it plays from the file', a
   if (!id) throw new Error('need a playable track with a catalog cover in the first twenty tracks of the chart');
   const row = page.locator('.track-row[data-track-id="' + id + '"]').first();
   await row.waitFor();
+  // content-visibility:auto can give an offscreen chart row a box but no rendered title.
+  await row.scrollIntoViewIfNeeded();
+  await page.waitForFunction((id) => document.querySelector(`.track-row[data-track-id="${id}"] .tr-title`)?.innerText.trim(), id, { timeout: 10000 });
   title = await row.locator('.tr-title').innerText();
   if (!(await row.getByTestId('saved-mark').count())) {
     await row.click({ button: 'right' });
