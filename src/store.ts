@@ -369,10 +369,15 @@ function showKeptLibrary() {
 
 let libraryRetry: ReturnType<typeof setTimeout> | undefined;
 const LIBRARY_RETRY = 30_000;
+let likesRevision: number | undefined;
+// A full refresh (e.g. after moving a song) always supersedes a background check.
+let readingLikes: symbol | undefined;
 
 export async function refreshLibrary() {
   const owner = get().account;
   const revision = libraryChanges;
+  const request = Symbol();
+  readingLikes = request;
   clearTimeout(libraryRetry);
   let missing = false;
   /** A part that failed stays as it is, and it is asked for again: read once a run, a moment of bad
@@ -383,12 +388,14 @@ export async function refreshLibrary() {
       missing = true;
       return kept();
     });
-  const [likedKeys, disliked, playlists, likedPlaylists] = await Promise.all([
-    part(api.likedTrackKeys(), () => get().likedKeys),
+  const [likes, disliked, playlists, likedPlaylists] = await Promise.all([
+    part(api.likedTrackSnapshot(), () => null),
     part(api.dislikedTrackIds(), () => [...get().disliked]),
     part(api.playlists(), () => get().playlists),
     part(api.likedPlaylists(), () => get().likedPlaylists),
   ]);
+  if (readingLikes !== request) return;
+  readingLikes = undefined;
   // Signed out meanwhile: this was the old account's.
   if (!owner || get().account !== owner) return;
   if (revision !== libraryChanges || changes.size) {
@@ -397,11 +404,12 @@ export async function refreshLibrary() {
   }
   // Covers for tracks downloaded before they were kept (in the background, once there is a network).
   offline?.fillCovers().catch(() => {});
+  const likedKeys = likes?.keys ?? get().likedKeys;
+  likesRevision = likes?.revision;
   set({
     libraryReady: true,
     likedPlaylists,
-    likedKeys,
-    liked: new Set(likedKeys.map((k) => k.split(':')[0])),
+    ...likeState(likedKeys),
     disliked: new Set(disliked),
     playlists,
   });
@@ -409,8 +417,34 @@ export async function refreshLibrary() {
     if (!get().offline) libraryRetry = setTimeout(() => void refreshLibrary(), LIBRARY_RETRY);
     return;
   }
-  // For a start without a network: the sidebar and likes as they were.
-  storage.setItem(LIBRARY_CACHE, JSON.stringify({ likedKeys, disliked, playlists, likedPlaylists } satisfies LibraryCache));
+  keepLibrary();
+}
+
+function keepLibrary() {
+  const { likedKeys, disliked, playlists, likedPlaylists, libraryReady } = get();
+  if (libraryReady) storage.setItem(LIBRARY_CACHE, JSON.stringify({ likedKeys, disliked: [...disliked], playlists, likedPlaylists } satisfies LibraryCache));
+}
+
+/** Pick up changes made on another device without reloading playlists or interrupting a local edit. */
+export async function refreshLikes() {
+  const { account, auth, offline, libraryReady, likedKeys } = get();
+  if (!account || auth !== 'ready' || offline || !libraryReady || readingLikes || changes.size) return;
+  const revision = libraryChanges;
+  const request = Symbol();
+  readingLikes = request;
+  const likes = await api.likedTrackSnapshot(likesRevision).catch(() => null);
+  if (readingLikes !== request) return;
+  readingLikes = undefined;
+  if (!likes || get().account !== account || get().offline || revision !== libraryChanges || changes.size) return;
+  likesRevision = likes.revision;
+  // A new array would make an open list fetch every track again, even after a local like.
+  if (likes.keys.length === likedKeys.length && likes.keys.every((key, i) => key === likedKeys[i])) return;
+  const next = likeState(likes.keys);
+  // As with a local like, a new heart also clears "Don't recommend" for that song.
+  const disliked = new Set(get().disliked);
+  for (const id of disliked) if (next.liked.has(id) && !get().liked.has(id)) disliked.delete(id);
+  set({ ...next, disliked });
+  keepLibrary();
 }
 
 export async function refreshPlaylists() {
@@ -448,8 +482,7 @@ function updateMark(id: string, key: string | null, blocked: boolean, at = 0) {
   const order = get().likedKeys.filter((k) => k.split(':')[0] !== id);
   if (key) order.splice(Math.max(0, at), 0, key);
   set({ ...likeState(order), disliked });
-  const { likedKeys, playlists, likedPlaylists, libraryReady } = get();
-  if (libraryReady) storage.setItem(LIBRARY_CACHE, JSON.stringify({ likedKeys, disliked: [...disliked], playlists, likedPlaylists }));
+  keepLibrary();
 }
 
 function mark(t: Track, action: 'like' | 'dislike' | 'undo') {

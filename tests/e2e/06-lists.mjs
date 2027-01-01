@@ -119,6 +119,31 @@ await step('Liked opened again shows its Download button at once and the whole l
   if (ms > 500 || rows < keys) throw new Error(`Download after ${ms} ms, ${rows} of ${keys} rows after ${whole} ms`);
 });
 
+await step('Liked stays open while another device adds and removes a song', async () => {
+  await page.click('[data-testid="nav-liked"]');
+  await page.waitForSelector('.lib-actions');
+  const key = await page.evaluate(async () => {
+    const { api, useApp } = window.__wave;
+    const [chart, keys, blocked] = await Promise.all([api.chart(), api.likedTrackKeys(), api.dislikedTrackIds()]);
+    const skip = new Set([...keys.map((k) => k.split(':')[0]), ...blocked, ...useApp.getState().liked]);
+    const t = chart.find((song) => song.available !== false && !skip.has(String(song.id)));
+    if (!t) throw new Error('need an unmarked track');
+    return t.albums?.[0]?.id ? `${t.id}:${t.albums[0].id}` : String(t.id);
+  });
+  const id = key.split(':')[0];
+  // Bypass the desktop store, as a phone writing to the same account would.
+  const mark = (on) => page.evaluate(([key, on]) => window.__wave.api.setLiked([key], on), [key, on]);
+  try {
+    await mark(true);
+    await page.waitForSelector(`.track-row[data-track-id="${id}"] .tr-like.on`, { timeout: 15000 });
+    assert.equal(await page.locator('.track-row').first().getAttribute('data-track-id'), id);
+  } finally {
+    await mark(false);
+  }
+  await page.waitForFunction((id) => !window.__wave.useApp.getState().liked.has(id) &&
+    !document.querySelector(`.track-row[data-track-id="${id}"]`), id, { timeout: 15000 });
+});
+
 /** The big playlist's first open (a second try finds it kept, whole at once). */
 let bigOpened = false;
 await step('a big playlist opens at once, the rest of it comes in parts and joins a queue started early', async () => {

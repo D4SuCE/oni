@@ -13,7 +13,7 @@ import { SoundPanel } from './components/SoundPanel.tsx';
 import { cx } from './ui/util.ts';
 import { TuningPanel } from './components/Wave.tsx';
 import { current, next, offline, prev, restoreSession, setVolume, toggle, usePlayer } from './player/player.ts';
-import { back, historyStep, init, navigate, toast, toggleLike, useApp } from './store.ts';
+import { back, historyStep, init, navigate, refreshLikes, toast, toggleLike, useApp } from './store.ts';
 import { AlbumView } from './views/Album.tsx';
 import { ArtistView } from './views/Artist.tsx';
 import { HistoryView } from './views/History.tsx';
@@ -171,6 +171,7 @@ function Main() {
 
 export function App() {
   const auth = useApp((s) => s.auth);
+  const likedOpen = useApp((s) => s.route.name === 'library' && s.route.tab === 'tracks');
   const nowPlaying = useApp((s) => s.nowPlayingOpen);
   const tuning = useApp((s) => s.tuningOpen);
   const sound = useApp((s) => s.soundOpen);
@@ -182,6 +183,20 @@ export function App() {
   useEffect(() => {
     void init();
   }, []);
+
+  useEffect(() => {
+    if (isIos || auth !== 'ready') return;
+    const check = () => { if (!document.hidden) void refreshLikes(); };
+    if (likedOpen) check();
+    const timer = setInterval(check, likedOpen ? 5_000 : 30_000);
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [auth, likedOpen]);
 
   useEffect(() => {
     if (auth !== 'ready') return;
