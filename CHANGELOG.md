@@ -13,6 +13,8 @@
 
 ## [Не выпущено]
 
+## [3.9.2] — 2027-01-01
+
 ### Исправлено
 - Windows. Если поставить или снять лайк на телефоне, открытый список «Мне нравится» на компьютере обновится сам. Перезапускать Oni больше не нужно.
 - Windows. В теме «Аканэ» большой плеер теперь сохраняет выбранную прозрачность окна, в том числе с живой обложкой.
@@ -1152,7 +1154,8 @@
 - Фон-картина «Blood Moon Over Misty Pagodas», прозрачность окна (Acrylic).
 - Живые видеообложки Яндекса и пульсация обложек в такт музыке.
 
-[Не выпущено]: https://github.com/D4SuCE/oni/compare/v3.9.1...HEAD
+[Не выпущено]: https://github.com/D4SuCE/oni/compare/v3.9.2...HEAD
+[3.9.2]: https://github.com/D4SuCE/oni-releases/releases/tag/v3.9.2
 [3.9.1]: https://github.com/D4SuCE/oni-releases/releases/tag/v3.9.1
 [3.9.0]: https://github.com/D4SuCE/oni-releases/releases/tag/v3.9.0
 [3.8.3]: https://github.com/D4SuCE/oni-releases/releases/tag/v3.8.3
