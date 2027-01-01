@@ -238,14 +238,16 @@ await step('Akane theme: window transparency is independent and survives a reloa
   const checkPaper = async (alpha) => {
     const observed = await page.evaluate(() => {
       const ctx = document.createElement('canvas').getContext('2d');
-      return ['html', '.app-root', 'footer.playerbar'].map((selector) => {
+      const layers = ['html', '.app-root', 'footer.playerbar'];
+      if (document.querySelector('.nowplaying')) layers.push('.nowplaying', '.np-side');
+      return layers.map((selector) => {
         ctx.clearRect(0, 0, 1, 1);
         ctx.fillStyle = getComputedStyle(document.querySelector(selector)).backgroundColor;
         ctx.fillRect(0, 0, 1, 1);
         return ctx.getImageData(0, 0, 1, 1).data[3];
       });
     });
-    if (observed[0] || Math.abs(observed[1] - alpha) > 1 || observed[2]) throw new Error(`window alpha: ${observed}`);
+    if (observed[0] || Math.abs(observed[1] - alpha) > 1 || observed.slice(2).some(Boolean)) throw new Error(`window alpha: ${observed}`);
   };
   await open();
   const original = await slider.inputValue();
@@ -256,6 +258,17 @@ await step('Akane theme: window transparency is independent and survives a reloa
     await slider.press('End');
     if (await slider.inputValue() !== '80') throw new Error('missing Akane slider range');
     await checkPaper(51);
+    // The full player shares the window background. Settings must not show through it.
+    const visible = () => slider.evaluate((el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+    await page.locator('.pb-right button:has(.lucide-maximize-2)').click();
+    try {
+      await page.locator('.nowplaying').waitFor();
+      await checkPaper(51);
+      if (await visible()) throw new Error('Settings visible behind Now Playing');
+    } finally {
+      await page.locator('.np-close').click();
+    }
+    if (!await visible()) throw new Error('Settings not restored after closing Now Playing');
     await page.getByTestId('theme-oni').click();
     if (await slider.inputValue() !== original) throw new Error('Oni transparency changed');
     await page.reload();

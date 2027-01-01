@@ -136,6 +136,24 @@ test('cleanup waits for Disk to confirm an asynchronous deletion and reports a f
   await assert.rejects(scope.transport.request({ url: operation }), /closed/);
 });
 
+test('only a conditional likes query can accept no-updates, never as an empty library', async () => {
+  let answer: unknown = { library: { tracks: [{ id: 8, albumId: 6 }, { id: 7 }], revision: 25 } };
+  const client = new YandexMusic({
+    request: async ({ url, query }) => {
+      if (url.endsWith('/account/status')) return { ok: true, data: { account: { uid: 3 } } };
+      assert.equal(url, 'https://api.music.yandex.net/users/3/likes/tracks');
+      if (query) assert.equal(query['if-modified-since-revision'], 25);
+      return { ok: true, data: { result: answer } };
+    },
+  });
+  assert.deepEqual(await client.likedTrackSnapshot(), { keys: ['8:6', '7'], revision: 25 });
+  answer = 'no-updates';
+  assert.equal(await client.likedTrackSnapshot(25), null);
+  await assert.rejects(client.likedTrackKeys());
+  answer = { library: { revision: 26 } };
+  await assert.rejects(client.likedTrackSnapshot(25));
+});
+
 test('unrecognised network responses cannot be used to replace a library or publish files', async () => {
   let answer: unknown;
   const client = new YandexMusic({

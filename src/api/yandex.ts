@@ -381,9 +381,19 @@ export class YandexMusic {
 
   // ---------------------------------------------------------------- library
 
+  /** Yandex returns the string "no-updates" for the current revision, otherwise the whole ordered list. */
+  async likedTrackSnapshot(since?: number) {
+    const r = await this.call(`/users/${await this.uid()}/likes/tracks`, {
+      query: since === undefined ? undefined : { 'if-modified-since-revision': since },
+    });
+    if (since !== undefined && r === 'no-updates') return null;
+    const keys = libraryTracks(r).map((t) => (t.albumId ? `${t.id}:${t.albumId}` : String(t.id)));
+    const revision: number | undefined = Number.isSafeInteger(r.library.revision) ? r.library.revision : undefined;
+    return { keys, revision };
+  }
+
   async likedTrackKeys(): Promise<string[]> {
-    const r = await this.call<any>(`/users/${await this.uid()}/likes/tracks`);
-    return libraryTracks(r).map((t) => (t.albumId ? `${t.id}:${t.albumId}` : String(t.id)));
+    return (await this.likedTrackSnapshot())!.keys;
   }
 
   /** The liked tracks' keys with the date of each like (ms), newest first. */

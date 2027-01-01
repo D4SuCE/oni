@@ -14,6 +14,17 @@ html[data-theme=akane] .nowplaying.has-video { background: var(--paper) }
 html[data-theme=akane] .nowplaying .np-video::after {
   background: linear-gradient(90deg, rgba(249,248,247,.76), rgba(249,248,247,.91) 54%, rgba(249,248,247,.97));
 }
+/* Share the window's single translucent layer. Keep the page's scroll and focus on Escape. */
+html.acrylic.akane-glass[data-theme=akane] .shell:has(+ .nowplaying) { opacity: 0 }
+html.acrylic.akane-glass[data-theme=akane] .nowplaying { background: transparent }
+/* While the live cover is present, let it replace that layer. Fade in the video, not the paper. */
+html.acrylic.akane-glass[data-theme=akane] .app-root:has(> .nowplaying > .np-video) { background: transparent }
+html.acrylic.akane-glass[data-theme=akane] .np-video {
+  background: var(--paper);
+  opacity: calc(1 - var(--akane-see-through));
+  animation: none;
+}
+html.acrylic.akane-glass[data-theme=akane] .np-video video { animation: np-video-in 1.2s ease }
 html[data-theme=akane] .nowplaying .np-close { top: 10px; left: 18px; width: 44px; height: 44px }
 html[data-theme=akane] .nowplaying .np-stage {
   display: grid;

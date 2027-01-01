@@ -12,8 +12,9 @@ let connected = false;
 let loggedIn = true;
 let uid = 1;
 const noop = () => {};
+type Snapshot = { keys: string[]; revision: number };
 const api = {
-  account: async () => ({ uid }), likedTrackKeys: async () => [] as string[], dislikedTrackIds: async () => [],
+  account: async () => ({ uid }), likedTrackSnapshot: async (_since?: number): Promise<Snapshot | null> => ({ keys: [], revision: 1 }), dislikedTrackIds: async () => [],
   playlists: async () => [], likedPlaylists: async () => [], setLiked: async () => {}, setDisliked: async () => {},
 };
 const transport = { testMode:true, hasToken:async()=>loggedIn, setToken:async(x:string|null)=>{loggedIn=!!x;},
@@ -32,7 +33,7 @@ const modules = new Map(Object.entries({
  'share/owner.ts':'export const shareSoon=()=>{},shareUploads=()=>{};'
 }).map(([key,v])=>[pathToFileURL(path.resolve('src',key)).href,v]));
 registerHooks({load(url,c,next){return modules.has(url)?{format:'module',source:modules.get(url)!,shortCircuit:true}:next(url,c)}});
-const { useApp, init, logout, loginWithYandex, toggleLike, dislike, undislike, refreshLibrary } = await import('../src/store.ts');
+const { useApp, init, logout, loginWithYandex, toggleLike, dislike, undislike, refreshLibrary, refreshLikes } = await import('../src/store.ts');
 const { createFrom, checkWaiting, waiting } = await import('../src/import/run.ts');
 const realTimeout = globalThis.setTimeout;
 globalThis.setTimeout = ((fn, ms, ...args) => realTimeout(fn, ms, ...args).unref()) as typeof setTimeout;
@@ -50,13 +51,62 @@ test('logout disconnects Disk, a new sign-in cannot reuse the previous Disk', as
 test('late library response cannot replace the next account', async () => {
   useApp.setState({ account:{uid:1}, likedKeys:[] });
   const reply=Promise.withResolvers<string[]>();
-  api.likedTrackKeys=()=>reply.promise;
+  api.likedTrackSnapshot=async()=>({ keys: await reply.promise, revision: 1 });
   const old=refreshLibrary();
   useApp.setState({ account:{uid:2}, likedKeys:['2'] });
   reply.resolve(['1']);
   await old;
   assert.deepEqual(useApp.getState().likedKeys,['2']);
 });
+test('remote likes update the order, hearts and offline copy only when the list changes', async () => {
+  useApp.setState({ auth: 'ready', account: { uid: 2 }, offline: false });
+  api.likedTrackSnapshot = async () => ({ keys: ['7:10'], revision: 8 });
+  await refreshLibrary();
+  const before = useApp.getState().likedKeys;
+  useApp.setState({ disliked: new Set(['9', '13']) });
+  const requests: (number | undefined)[] = [];
+  api.likedTrackSnapshot = async (since) => {
+    requests.push(since);
+    if (requests.length === 1) return null;
+    if (requests.length === 3) throw new Error('network');
+    return { keys: ['9:11', '7:10'], revision: requests.length === 2 ? 9 : 10 };
+  };
+  await refreshLikes();
+  assert.equal(useApp.getState().likedKeys, before);
+  await refreshLikes();
+  assert.deepEqual(useApp.getState().liked, new Set(['9', '7']));
+  assert.deepEqual(useApp.getState().disliked, new Set(['13']));
+  assert.deepEqual(JSON.parse(store.getItem('app.library.v1')!).likedKeys, ['9:11', '7:10']);
+  const added = useApp.getState().likedKeys;
+  await refreshLikes();
+  assert.equal(useApp.getState().likedKeys, added);
+  await refreshLikes();
+  assert.equal(useApp.getState().likedKeys, added);
+  assert.deepEqual(requests, [8, 8, 9, 9]);
+});
+
+test('a late poll cannot undo a local like, a full refresh or an account switch', async () => {
+  useApp.setState({ auth: 'ready', account: { uid: 2 }, offline: false, libraryReady: true });
+  for (const action of ['like', 'refresh', 'switch']) {
+    const reply = Promise.withResolvers<Snapshot>();
+    let calls = 0;
+    api.likedTrackSnapshot = () => { calls++; return reply.promise; };
+    const check = refreshLikes();
+    await refreshLikes();
+    assert.equal(calls, 1);
+    if (action === 'like') await toggleLike({ id:'22', albums:[], artists:[] });
+    if (action === 'refresh') {
+      api.likedTrackSnapshot = async () => ({ keys: ['8'], revision: 14 });
+      await refreshLibrary();
+    }
+    if (action === 'switch') useApp.setState({ account: { uid: 3 } });
+    const current = useApp.getState().likedKeys;
+    reply.resolve({ keys: ['99'], revision: 12 });
+    await check;
+    assert.equal(useApp.getState().likedKeys, current);
+  }
+});
+
 test('dislike then like stays a single entry; rejected changes roll back', async () => {
   const song={id:'7',title:'sample',albums:[{id:123}],artists:[]};
   const reset=()=>useApp.setState({ likedKeys:['7:123'],liked:new Set(['7']),disliked:new Set() });
